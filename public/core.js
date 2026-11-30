@@ -564,6 +564,8 @@ const RENAMED_TEAMS = {'training':'Training Team'};
 /* The site's public address, as typed in Site administration › General. Repairs common slips such as a scheme typed twice
    ("https://https//lms.example.in"), a missing colon ("https//…"), a missing scheme ("lms.example.in"), a trailing slash
    or a page path, and returns just the origin, e.g. "https://lms.example.in". '' when empty; null when it is not an address. */
+// Web addresses typed with a slip in email text: "https//x", "http//x", "https:/x" → "https://x" (also inside href="…")
+const fixLinks = v => String(v ?? '').replace(/\b(https?)(?:\/\/|:\/(?!\/))(?=[a-z0-9])/gi, '$1://');
 function normSiteUrl(v) {
   let s = String(v ?? '').trim(); if (!s) return '';
   const http = /^http:/i.test(s) && !/^https/i.test(s);
@@ -596,6 +598,8 @@ function tidyData(S) {
   let joined = 0; for (const u of S.users || []) if (u.lastname && String(u.lastname).trim()) { u.firstname = personName(u); u.lastname = ''; joined++; } else if (u.lastname !== '') u.lastname = '';
   if (joined) out.push(`Names joined into one full name for ${joined} user${joined === 1 ? '' : 's'}`);
   // Site address: repair one saved with a slip (it is the start of every link in emails, e.g. password set-up links)
+  // Email templates: repair web addresses typed as "https//…" (they become broken links in every email)
+  for (const t of Object.values(S.site?.templates || {})) for (const k of ['subject', 'body', 'html']) if (typeof t?.[k] === 'string') { const f = fixLinks(t[k]); if (f !== t[k]) { out.push(`Link corrected in the "${t.label || 'email'}" template`); t[k] = f; } }
   if (S.site?.url) { const fixed = normSiteUrl(S.site.url); if (fixed && fixed !== S.site.url) { out.push(`Site address corrected: "${S.site.url}" → "${fixed}"`); S.site.url = fixed; } }
   if (Array.isArray(S.site?.teams)) {
     const before = S.site.teams.length, list = [];
@@ -799,8 +803,8 @@ function renderEmail(S, key, vars) {
   const v = {site:S.site.name, ...vars}, subject = fill(t.subject, v), text = fill(t.body, v);
   const own = t.html !== undefined ? t.html : DEFAULT_TEMPLATES[key]?.html;
   const pal = emailPalette(S), icons = {iconWelcome:emailIconUrl('welcome', pal.brand), iconUser:emailIconUrl('user', pal.brand), iconClock:emailIconUrl('clock', pal.brand), iconHeader:emailIconUrl(HEADER_ICON[key] || 'header-mail', pal.brand)};
-  const html = own ? fillHtml(own, {...v, ...pal, ...icons, year:new Date().getFullYear()}) : emailLayout(S, key, subject, text, v);
-  return {subject, text, html};
+  const html = own ? fillHtml(own, {...v, ...pal, ...icons, year:new Date().getFullYear()}) : emailLayout(S, key, subject, fixLinks(text), v);
+  return {subject, text:fixLinks(text), html:fixLinks(html)};
 }
 function notifyT(S, env, key, userId, vars, go, gid) {
   const u = S.users.find(x => x.id === userId); if (!u || u.suspended) return;
@@ -1975,6 +1979,6 @@ function canReadFile(S, meId, fileId) {
 }
 
 return {VERSION, TYPES, MANUAL, QTYPES, WS_PHASES, CAPS, BUILTIN_ROLES, ARRAYS, MAPS, H, seed, emptyState, defaultSite, OPS, run, login, authenticate, mfaRequired, view, canReadFile, mayDownloadFile, DOC_SECONDS,
-  gradeQ, correctText, reviewOf, parseCSV, csvGrid, sheetDay, dayText, joinBatches, HR_CERT_ART, hrCertDate, validateUserRows, backupCourse, OpError, clone, sha256, verifyAudit, DEFAULT_TEMPLATES, TEMPLATE_VARS, fill, linkTo, fmtD, renderEmail, emailPalette,
+  gradeQ, correctText, reviewOf, parseCSV, csvGrid, sheetDay, dayText, joinBatches, fixLinks, HR_CERT_ART, hrCertDate, validateUserRows, backupCourse, OpError, clone, sha256, verifyAudit, DEFAULT_TEMPLATES, TEMPLATE_VARS, fill, linkTo, fmtD, renderEmail, emailPalette,
   DEFAULT_PASSWORD, USERNAME_RE, sameName, findUser, TEAMS, teamsOf, normTeam, tidyData, normSiteUrl, personName, fullNameOf, parseQuestionRows, liveWhere, liveEnd, emailIcon:EI.iconPng, EMAIL_ICONS:EI.NAMES, setEmailIconUrl:fn => { emailIconUrl = fn; }, _:{emailLayoutFor:(S, subject, text) => emailLayout(S, '', subject, text, {}), OPS, op, need, req, str, D, notify, notifyT, queueEmail, log, audit, checkBadges, issueCert, checkPassword, modOf, courseOf, mustView, mustSeeMod, mustLearn, cleanFiles, makeToken, useToken, welcomeUser, assignCourse, applyRules, VIEW_HOOKS, SEED_HOOKS}};
 });

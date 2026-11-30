@@ -104,7 +104,7 @@ op('saveIntegration', (S, h, p, env) => {
 op('saveTemplate', (S, h, p, env) => {
   need(h.has('site:config'), 'You cannot change notification templates.'); const t = S.site.templates[p.key]; need(t, 'Unknown template.', 404);
   if (p.reset) { for (const k of Object.keys(t)) delete t[k]; Object.assign(t, clone(Core.DEFAULT_TEMPLATES[p.key])); }
-  else { Object.assign(t, {subject:req(p.subject, 'Subject', 200), body:req(p.body, 'Message', 5000), email:!!p.email, inapp:!!p.inapp}); if (p.html !== undefined) t.html = str(p.html, 100000).trim(); }
+  else { Object.assign(t, {subject:Core.fixLinks(req(p.subject, 'Subject', 200)), body:Core.fixLinks(req(p.body, 'Message', 5000)), email:!!p.email, inapp:!!p.inapp}); if (p.html !== undefined) t.html = Core.fixLinks(str(p.html, 100000).trim()); }
   audit(S, env, h.meId, 'Notification template changed', t.label);
 });
 op('saveTeams', (S, h, p, env) => {

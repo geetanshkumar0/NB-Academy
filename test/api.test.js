@@ -1669,6 +1669,19 @@ test('the server tells open tabs which version it runs, so they can offer a relo
   assert.equal((await call('GET', '/api/site')).json.build, v.json.build);
 });
 
+test('email links typed as "https//…" are repaired: in saved templates, at start-up and in every email sent', async () => {
+  for (const [v, want] of [['https//lms.nbacademy.in/', 'https://lms.nbacademy.in/'], ['Go to http//x.in/a', 'Go to http://x.in/a'], ['https:/lms.nbacademy.in', 'https://lms.nbacademy.in'], ['https://ok.in', 'https://ok.in'], ['<a href="https//a.in">', '<a href="https://a.in">'], ['https// space', 'https// space']]) assert.equal(Core.fixLinks(v), want, v);
+  const a = await login('admin');
+  let r = await op(a, 'saveTemplate', {key:'assigned', subject:'{course}', body:'Hi {firstname}, open https//lms.nbacademy.in/help', email:true, inapp:true}); assert.equal(r.status, 200, r.text);
+  assert.equal(getState().site.templates.assigned.body, 'Hi {firstname}, open https://lms.nbacademy.in/help');
+  // a template saved earlier with the slip: the email still goes out right, and start-up repairs the template
+  getState().site.templates.assigned.body = 'See https//lms.nbacademy.in/help';
+  const m = Core.renderEmail(getState(), 'assigned', {firstname:'A', course:'C', link:'https://x.in/?go=c'});
+  assert.ok(!/https\/\//.test(m.text + m.html)); assert.match(m.html, /href="https:\/\/lms\.nbacademy\.in\/help"/);
+  Core.tidyData(getState(), {now:() => Date.now(), uid:p => p + Date.now()}); assert.equal(getState().site.templates.assigned.body, 'See https://lms.nbacademy.in/help');
+  await op(a, 'saveTemplate', {key:'assigned', reset:true});
+});
+
 test('large files upload in pieces, in parallel and in any order, and are joined on the server', async () => {
   const a = await login('admin'), piece = 256 * 1024;
   const data = Buffer.alloc(piece * 2 + 1234); for (let i = 0; i < data.length; i++) data[i] = (i * 31 + 7) & 255;
