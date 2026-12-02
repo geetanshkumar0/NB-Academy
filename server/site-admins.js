@@ -37,9 +37,11 @@ module.exports = {
     {from:'CPMS Tenant Search - NHT (new)', into:'CPMS Tenant Search - NHT'},   // requested 21 Nov 2026
   ],
   // Once at start-up: give everyone enrolled as a learner in a course (by full or short name) this due date, end of that day (India time).
-  // Same as Participants › Due date for each person: reminders start again and an overdue lock is lifted.
+  // Same as Participants › Due date for each person: reminders start again and an overdue lock is lifted. Every course of that
+  // name that is not archived. Each entry runs once; add `run:2` (3, …) to apply the same date again to everyone enrolled by then.
   setDue: [
-    {course:'Google Sheets - Basics', due:'2026-12-17'},   // requested 2 Dec 2026
+    {course:'Google Sheets - Basics', due:'2026-12-17'},             // requested 2 Dec 2026
+    {course:'Google Sheets - Basics', due:'2026-12-17', run:2},     // again 2 Dec 2026 evening: everyone enrolled by then
   ],
   unenrolLearner: [
     'geetansh.kumar@nobroker.in',     // requested 10 Nov 2026

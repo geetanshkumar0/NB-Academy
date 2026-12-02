@@ -1742,6 +1742,12 @@ test('a due date for every learner of a course, once, from server/site-admins.js
   if (staff) assert.equal(staff.due, staffDue, 'trainers untouched');
   assert.ok(S.audit.some(a => a.action === 'Due date changed for all learners' && a.target === c.shortname));
   learners[0].due = 1; setDueAtStart([{course:c.shortname, due:'2026-12-17'}]); assert.equal(learners[0].due, 1, 'once only');
+  setDueAtStart([{course:c.shortname, due:'2026-12-17', run:2}]); assert.equal(learners[0].due, want, 'a new run applies it again (people enrolled since included)');
+  // two courses with the same full name (e.g. a clone): both get it, archived ones do not
+  const twin = {...c, id:'c_twin', shortname:'TWIN-1', status:'published'}, arch = {...c, id:'c_arch', shortname:'ARCH-1', status:'archived'}; S.courses.push(twin, arch);
+  S.enrol.push({id:'e_twin', courseId:'c_twin', userId:learners[0].userId, role:'student', time:Date.now()}, {id:'e_arch', courseId:'c_arch', userId:learners[0].userId, role:'student', time:Date.now()});
+  try { setDueAtStart([{course:c.fullname, due:'2026-12-18'}]); assert.equal(S.enrol.find(e => e.id === 'e_twin').due, Date.UTC(2026, 11, 18, 18, 29)); assert.equal(S.enrol.find(e => e.id === 'e_arch').due, undefined); }
+  finally { S.courses = S.courses.filter(x => !['c_twin', 'c_arch'].includes(x.id)); S.enrol = S.enrol.filter(e => !['e_twin', 'e_arch'].includes(e.id)); }
   assert.ok(!Object.keys(S.site.dueSet).some(k => k.startsWith('no such course')), 'an unknown course is tried again later');
 });
 

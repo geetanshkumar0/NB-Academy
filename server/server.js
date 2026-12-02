@@ -115,17 +115,20 @@ function ensureSiteAdmins() {
 function setDueAtStart(list) {
   const done = S.site.dueSet || (S.site.dueSet = {});
   const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
-  for (const {course, due} of list || []) {
-    const key = norm(course) + ' @ ' + due; if (done[key]) continue;
+  for (const {course, due, run} of list || []) {
+    const key = norm(course) + ' @ ' + due + (run ? ' #' + run : ''); if (done[key]) continue;   // a new "run" applies it again
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(due || '')); if (!m) { console.log(`Due date for "${course}": "${due}" is not a date (YYYY-MM-DD); skipped`); continue; }
     const when = Date.UTC(+m[1], +m[2] - 1, +m[3], 23, 59) - 330 * 6e4;
-    const found = S.courses.filter(c => norm(c.fullname) === norm(course) || norm(c.shortname) === norm(course));
-    if (found.length !== 1) { console.log(`Due date for "${course}": ${found.length} matching courses; skipped (tried again at the next start)`); continue; }
-    const c = found[0], h = Core.H(S, null); let n = 0;
-    for (const e of S.enrol) if (e.courseId === c.id && h.role(e.role)?.caps?.['mod:submit']) { e.due = when; e.remindersSent = []; e.lockNotified = false; n++; }
-    done[key] = Date.now();
-    Core._.audit(S, env, null, 'Due date changed for all learners', c.shortname, `${n} learner${n === 1 ? '' : 's'} → ${new Date(when + 330 * 6e4).toISOString().slice(0, 10)} 23:59 (server configuration)`);
-    store.save(S); console.log(`Due date ${due} set for ${n} learners in "${c.fullname}".`);
+    // every course with that name that is not archived (a copy made with Clone can share the name)
+    const found = S.courses.filter(c => c.status !== 'archived' && (norm(c.fullname) === norm(course) || norm(c.shortname) === norm(course)));
+    if (!found.length) { console.log(`Due date for "${course}": no matching course; skipped (tried again at the next start)`); continue; }
+    const h = Core.H(S, null);
+    for (const c of found) {
+      let n = 0; for (const e of S.enrol) if (e.courseId === c.id && h.role(e.role)?.caps?.['mod:submit']) { e.due = when; e.remindersSent = []; e.lockNotified = false; n++; }
+      Core._.audit(S, env, null, 'Due date changed for all learners', c.shortname, `${n} learner${n === 1 ? '' : 's'} → ${new Date(when + 330 * 6e4).toISOString().slice(0, 10)} 23:59 (server configuration)`);
+      console.log(`Due date ${due} set for ${n} learners in "${c.fullname}".`);
+    }
+    done[key] = Date.now(); store.save(S);
   }
 }
 function mergeCoursesAtStart(list) {
