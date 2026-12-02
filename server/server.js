@@ -21,7 +21,7 @@ const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const Core = require('../public/core.js');
 const Store = require('./store.js');
-const {sendMail} = require('./mailer.js');
+const {sendMail, sendMany} = require('./mailer.js');
 const ldap = require('./ldap.js');
 const oidc = require('./oidc.js');
 const {unzip, scormLaunch, resolvePackage} = require('./unzip.js');
@@ -235,6 +235,8 @@ if (process.env.NB_MEET_APP_ID) S.site.meetings.appId = process.env.NB_MEET_APP_
 // Demo mode keeps the demo accounts (including 'admin'); the remove list applies to the real site
 removeAccounts(process.env.NB_REMOVE_ACCOUNTS !== undefined ? process.env.NB_REMOVE_ACCOUNTS.split(',') : DEMO ? [] : siteConfig.remove);
 if (!DEMO) unenrolLearner(siteConfig.unenrolLearner);
+// Once (2 Dec 2026, afternoon): emails refused by Gmail for too many sign-ins (454 4.7.0) are queued again, now sent in batches
+if (!S.site.failedRequeued2) { const n = Core.requeueFailed(S); S.site.failedRequeued2 = Date.now(); if (n) { Core._.audit(S, env, null, 'Failed emails sent again', '', `${n} email${n === 1 ? '' : 's'} (once, at start-up, after the Gmail sign-in limit)`); console.log(`${n} failed emails queued again.`); } store.save(S); }
 // Once (2 Dec 2026): emails that failed during the big uploads are queued again
 if (!S.site.failedRequeued1) { const n = Core.requeueFailed(S); S.site.failedRequeued1 = Date.now(); if (n) { Core._.audit(S, env, null, 'Failed emails sent again', '', `${n} email${n === 1 ? '' : 's'} (once, at start-up)`); console.log(`${n} failed emails queued again.`); } store.save(S); }
 if (!DEMO) try { setDueAtStart(siteConfig.setDue); } catch (e) { console.log('Due dates at start-up failed: ' + e.message); }
@@ -262,17 +264,35 @@ function smtpHint(cfg, msg) {
   if (/ENOTFOUND/i.test(msg)) return ' — There is no server with that name. Check the SMTP server address.';
   return '';
 }
+/* Email delivery: up to 25 emails per connection and sign-in (Gmail refuses too many sign-ins: 454 4.7.0), then the next batch
+   a few seconds later. "Try later" replies (4xx) and Gmail's daily limit (5.4.5) do not count as failures: sending pauses
+   (10 minutes, or an hour for the daily limit) and the emails stay queued. */
+let mailPauseUntil = 0;
+const mailWait = msg => /\b5\.4\.5\b|quota|limit exceeded/i.test(msg) ? 60 * 6e4 : 10 * 6e4;
 async function deliverMail() {
-  const cfg = S.site.email; if (mailing || !cfg?.enabled || !cfg.host) return; mailing = true;
+  const cfg = S.site.email; if (mailing || !cfg?.enabled || !cfg.host || Date.now() < mailPauseUntil) return; mailing = true;
+  let more = false;
   try {
-    for (const m of S.outbox.filter(x => x.status === 'queued').slice(0, 25)) {
-      try { m.body = absolutize(m.body, publicBase()); if (m.html) m.html = absolutize(m.html, publicBase()); await sendMail(cfg, m); m.status = 'sent'; m.sentAt = Date.now(); m.error = ''; }
-      catch (e) { m.tries = (m.tries || 0) + 1; m.error = e.message + smtpHint(cfg, e.message); m.status = m.tries >= 3 ? 'failed' : 'queued'; }
+    const batch = S.outbox.filter(x => x.status === 'queued').slice(0, 25); if (!batch.length) return;
+    for (const m of batch) { m.body = absolutize(m.body, publicBase()); if (m.html) m.html = absolutize(m.html, publicBase()); }
+    const pause = (why, ms) => { mailPauseUntil = Date.now() + ms; console.log(`Email paused for ${Math.round(ms / 6e4)} minutes: ${why}`); };
+    let res = null;
+    try { res = await sendMany(cfg, batch); }
+    catch (e) {   // nothing sent: connection or sign-in failed
+      const wait = e.temporary || /\b4\d\d\b|5\.4\.5|quota/i.test(e.message);
+      if (wait) pause(e.message, mailWait(e.message));
+      for (const m of batch) { m.error = e.message + smtpHint(cfg, e.message) + (wait ? ' Sending again automatically shortly.' : ''); if (!wait) { m.tries = (m.tries || 0) + 1; m.status = m.tries >= 3 ? 'failed' : 'queued'; } }
     }
+    if (res) res.forEach((r, i) => { const m = batch[i];
+      if (r.ok) { m.status = 'sent'; m.sentAt = Date.now(); m.error = ''; return; }
+      const wait = r.temporary || /5\.4\.5|quota/i.test(r.error); m.error = r.error + smtpHint(cfg, r.error);
+      if (wait) { pause(r.error, mailWait(r.error)); m.waits = (m.waits || 0) + 1; if (m.waits >= 20) m.status = 'failed'; }
+      else { m.tries = (m.tries || 0) + 1; m.status = m.tries >= 3 ? 'failed' : 'queued'; } });
     store.save(S);
+    more = Date.now() >= mailPauseUntil && S.outbox.some(x => x.status === 'queued' && (x.tries || 0) === 0);
   } finally { mailing = false; }
-  // more waiting (e.g. welcome emails after a big upload): carry on in a moment instead of waiting 30 seconds per 25 emails
-  if (S.outbox.some(x => x.status === 'queued' && (x.tries || 0) === 0)) setTimeout(() => deliverMail().catch(() => {}), 1000);
+  // more waiting (e.g. welcome emails after a big upload): the next batch in a few seconds instead of 30
+  if (more) setTimeout(() => deliverMail().catch(() => {}), 3000);
 }
 
 /* ---------- SCORM ---------- */
@@ -776,4 +796,4 @@ if (require.main === module) {
   const stop = () => { try { store.save(S); } catch (x) {} process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
-module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
+module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, mailPause:v => (v === undefined ? mailPauseUntil : (mailPauseUntil = v)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};

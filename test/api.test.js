@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -1743,6 +1743,43 @@ test('a due date for every learner of a course, once, from server/site-admins.js
   assert.ok(S.audit.some(a => a.action === 'Due date changed for all learners' && a.target === c.shortname));
   learners[0].due = 1; setDueAtStart([{course:c.shortname, due:'2026-12-17'}]); assert.equal(learners[0].due, 1, 'once only');
   assert.ok(!Object.keys(S.site.dueSet).some(k => k.startsWith('no such course')), 'an unknown course is tried again later');
+});
+
+test('emails go out in batches over one sign-in; "try later" (454) pauses sending and nothing is marked failed', async () => {
+  const {sendMany} = require('../server/mailer.js');
+  let auths = 0, mode = 'ok'; const got = [];
+  const smtp = net.createServer(sock => {
+    let data = false, buf = ''; sock.write('220 smtp.gmail.com ESMTP\r\n');
+    sock.on('data', d => { buf += d.toString(); let i; while ((i = buf.indexOf('\r\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 2);
+      if (data) { if (line === '.') { data = false; sock.write('250 2.0.0 OK\r\n'); } else got[got.length - 1] += line + '\n'; continue; }
+      if (/^EHLO/i.test(line)) sock.write('250-smtp.gmail.com\r\n250 AUTH LOGIN PLAIN\r\n');
+      else if (/^AUTH PLAIN/i.test(line)) { auths++; sock.write(mode === 'tempauth' ? '454 4.7.0 https://support.google.com/a/answer/6140680#tempauth 2adb3069b0e04 - gsmtp\r\n' : '235 2.7.0 Accepted\r\n'); }
+      else if (/^MAIL/i.test(line)) sock.write('250 OK\r\n');
+      else if (/^RCPT/i.test(line)) sock.write(/bad@/.test(line) ? '550 5.1.1 The email account that you tried to reach does not exist\r\n' : '250 OK\r\n');
+      else if (/^RSET/i.test(line)) sock.write('250 OK\r\n');
+      else if (/^DATA/i.test(line)) { data = true; got.push(''); sock.write('354 Go ahead\r\n'); }
+      else if (/^QUIT/i.test(line)) { sock.write('221 bye\r\n'); sock.end(); } } });
+  });
+  await new Promise(r => smtp.listen(0, '127.0.0.1', r)); extras.push(smtp);
+  const cfg = {enabled:true, host:'127.0.0.1', port:smtp.address().port, secure:false, user:'learning@nobroker.in', pass:'p', from:'NB Academy <learning@nobroker.in>'};
+  const mk = to => ({to, toName:'', subject:'Hello', body:'Hi', html:'<p>Hi</p>'});
+  const r = await sendMany(cfg, [mk('a@corp.example'), mk('bad@corp.example'), mk('c@corp.example')]);
+  assert.deepEqual(r.map(x => x.ok), [true, false, true], 'a refused address does not stop the others'); assert.match(r[1].error, /550/); assert.equal(r[1].temporary, false);
+  assert.equal(auths, 1, 'one sign-in for the batch'); assert.equal(got.length, 2);
+  // through the queue: one sign-in per batch of 25, and Google's "too many sign-ins" keeps the emails queued and pauses sending
+  const S = getState(), saved = {...S.site.email}; Object.assign(S.site.email, cfg); mailPause(0);
+  const ids = []; for (let i = 0; i < 30; i++) { const id = 'm_b' + i; ids.push(id); S.outbox.push({id, to:`p${i}@corp.example`, toName:'', subject:'s', body:'b', status:'queued', time:Date.now()}); }
+  const mine = () => S.outbox.filter(m => ids.includes(m.id));
+  const parked = S.outbox.filter(m => m.status === 'queued' && !ids.includes(m.id)); parked.forEach(m => { m.status = 'parked'; });
+  try {
+    auths = 0; await deliverMail(); assert.equal(auths, 1); assert.equal(mine().filter(m => m.status === 'sent').length, 25);
+    mode = 'tempauth'; auths = 0; await deliverMail();
+    const rest = mine().filter(m => m.status !== 'sent'); assert.equal(rest.length, 5);
+    assert.ok(rest.every(m => m.status === 'queued' && !(m.tries > 0)), 'not counted as failures'); assert.match(rest[0].error, /454 4\.7\.0/);
+    assert.ok(mailPause() > Date.now() + 5 * 6e4, 'sending pauses about 10 minutes');
+    auths = 0; await deliverMail(); assert.equal(auths, 0, 'nothing tried while paused');
+    mode = 'ok'; mailPause(0); await deliverMail(); assert.equal(mine().filter(m => m.status === 'sent').length, 30, 'sent once Google allows it again');
+  } finally { parked.forEach(m => { m.status = 'queued'; }); Object.assign(S.site.email, saved); mailPause(0); S.outbox.splice(0, S.outbox.length, ...S.outbox.filter(m => !ids.includes(m.id))); }
 });
 
 test('large files upload in pieces, in parallel and in any order, and are joined on the server', async () => {
