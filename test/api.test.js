@@ -1459,7 +1459,11 @@ test('one full name per person: forms and uploads take a full name, and stored f
   assert.doesNotMatch(ui('actions.js') + ui('actions-ext.js') + ui('views-main.js'), /name="lastname"/, 'no Last name fields left');
   assert.match(ui('actions.js'), /<label for="nu1">Full name<\/label>/);
   assert.match(ui('actions-ext.js'), /\['fullname', 'Full name, e\.g\. Ravi Kumar', 28\], \['email'/);
-  assert.match(ui('actions-ext.js'), /dv\(`D2:D\$\{n\}`[^\n]*\[\['E', 'H', 'K'\], \['F', 'I', 'L'\]\]/, 'Excel template dropdowns follow the columns (team D, courses E/H/K, roles F/I/L)');
+  // the user template's dropdowns are placed by column name, never by fixed letters (they once slid onto the password column)
+  const xsrc = ui('actions-ext.js'), tcols = [...xsrc.slice(xsrc.indexOf('function userTemplate')).match(/const COLS = \[([\s\S]*?)\]\];\n/)[1].matchAll(/\['(\w+)', /g)].map(m => m[1]);
+  assert.deepEqual(tcols.slice(0, 8), ['username', 'fullname', 'email', 'team', 'password', 'course1', 'role1', 'group1']);
+  assert.match(xsrc, /dv\(rng\('team'\)/); assert.match(xsrc, /dv\(rng\('course' \+ k\)/); assert.match(xsrc, /dv\(rng\('role' \+ k\)/);
+  assert.doesNotMatch(xsrc, /\[\['E', 'H', 'K'\]/, 'no fixed column letters');
 });
 
 test('HR courses: HRBP assigns by name and email, 7 days, reminders, certificate, temporary access ends, kept apart from everything else', async () => {
