@@ -64,7 +64,9 @@ class Store {
   /* Write only what changed since the last save. Insertion order is kept with a stable _o sequence number. */
   save(S) {
     const seen = new Set(), writes = [];
-    const consider = (coll, id, obj) => { const key = coll + '\u0000' + id; seen.add(key); const json = JSON.stringify(obj); if (this.cache.get(key) !== json) writes.push([coll, id, json, key]); };
+    // emails already sent or failed never change: skip turning them into text again at every save (thousands after big uploads)
+    const done = this.doneMail || (this.doneMail = new WeakSet());
+    const consider = (coll, id, obj) => { const key = coll + '\u0000' + id; seen.add(key); if (done.has(obj) && this.cache.has(key)) return; const json = JSON.stringify(obj); if (this.cache.get(key) !== json) writes.push([coll, id, json, key]); else if (coll === 'outbox' && (obj.status === 'sent' || obj.status === 'failed')) done.add(obj); };
     consider('site', 'site', S.site);
     for (const k of Core.ARRAYS) S[k].forEach(row => { if (row._o == null) row._o = ++this.seq; consider(k, String(row.id), row); });
     for (const k of Core.MAPS) for (const [id, v] of Object.entries(S[k])) consider(k, id, v);

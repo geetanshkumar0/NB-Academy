@@ -48,9 +48,13 @@ function verifyPassword(u, pw) {
   const got = crypto.scryptSync(String(pw), salt, 32, {N:16384, r:8, p:1}), want = Buffer.from(hash, 'hex');
   return got.length === want.length && crypto.timingSafeEqual(got, want);
 }
+/* The starting password (Welcome@1) is hashed once and shared: hashing is deliberately slow (about 30 ms), and doing it for every
+   person in an upload of hundreds froze the server. Safe because that password is known anyway and must be changed at first sign-in. */
+let defaultHash = null;
+const hashFor = pw => { const d = process.env.NB_DEFAULT_PASSWORD || Core.DEFAULT_PASSWORD; if (String(pw) !== d) return hashPassword(pw); if (!defaultHash || defaultHash.pw !== d) defaultHash = {pw:d, h:hashPassword(d)}; return {...defaultHash.h}; };
 let store;
 const env = {now:() => Date.now(), uid:p => (p || 'x') + crypto.randomBytes(6).toString('hex'), token:() => crypto.randomBytes(24).toString('base64url'),
-  hash:hashPassword, verify:verifyPassword, defaultPassword:process.env.NB_DEFAULT_PASSWORD || Core.DEFAULT_PASSWORD, scormExtract:(fileId, cmid) => extractScorm(fileId, cmid)};
+  hash:hashFor, verify:verifyPassword, defaultPassword:process.env.NB_DEFAULT_PASSWORD || Core.DEFAULT_PASSWORD, scormExtract:(fileId, cmid) => extractScorm(fileId, cmid)};
 
 /* ---------- State ---------- */
 if (args.has('--reset')) { for (const f of ['nbacademy.db', 'nbacademy.db-wal', 'nbacademy.db-shm']) fs.rmSync(path.join(DATA, f), {force:true}); for (const d of ['files', 'scorm']) fs.rmSync(path.join(DATA, d), {recursive:true, force:true}); console.log('Database and files deleted.'); }
@@ -214,6 +218,8 @@ if (process.env.NB_MEET_APP_ID) S.site.meetings.appId = process.env.NB_MEET_APP_
 // Demo mode keeps the demo accounts (including 'admin'); the remove list applies to the real site
 removeAccounts(process.env.NB_REMOVE_ACCOUNTS !== undefined ? process.env.NB_REMOVE_ACCOUNTS.split(',') : DEMO ? [] : siteConfig.remove);
 if (!DEMO) unenrolLearner(siteConfig.unenrolLearner);
+// Once (2 Dec 2026): emails that failed during the big uploads are queued again
+if (!S.site.failedRequeued1) { const n = Core.requeueFailed(S); S.site.failedRequeued1 = Date.now(); if (n) { Core._.audit(S, env, null, 'Failed emails sent again', '', `${n} email${n === 1 ? '' : 's'} (once, at start-up)`); console.log(`${n} failed emails queued again.`); } store.save(S); }
 if (!DEMO) try { mergeCoursesAtStart(siteConfig.mergeCourses); } catch (e) { console.log('Move learners at start-up failed: ' + e.message); }
 
 /* Run an operation. If it fails part-way, reload the last saved state so nothing half-done remains. */
@@ -241,12 +247,14 @@ function smtpHint(cfg, msg) {
 async function deliverMail() {
   const cfg = S.site.email; if (mailing || !cfg?.enabled || !cfg.host) return; mailing = true;
   try {
-    for (const m of S.outbox.filter(x => x.status === 'queued').slice(0, 20)) {
+    for (const m of S.outbox.filter(x => x.status === 'queued').slice(0, 25)) {
       try { m.body = absolutize(m.body, publicBase()); if (m.html) m.html = absolutize(m.html, publicBase()); await sendMail(cfg, m); m.status = 'sent'; m.sentAt = Date.now(); m.error = ''; }
       catch (e) { m.tries = (m.tries || 0) + 1; m.error = e.message + smtpHint(cfg, e.message); m.status = m.tries >= 3 ? 'failed' : 'queued'; }
     }
     store.save(S);
   } finally { mailing = false; }
+  // more waiting (e.g. welcome emails after a big upload): carry on in a moment instead of waiting 30 seconds per 25 emails
+  if (S.outbox.some(x => x.status === 'queued' && (x.tries || 0) === 0)) setTimeout(() => deliverMail().catch(() => {}), 1000);
 }
 
 /* ---------- SCORM ---------- */
@@ -355,8 +363,12 @@ function meetingUrl(mt, r) {
 }
 const SEC_HEADERS = {'Content-Security-Policy':CSP, 'X-Content-Type-Options':'nosniff', 'X-Frame-Options':'SAMEORIGIN', 'Referrer-Policy':'same-origin'};
 function send(res, status, body, headers = {}) {
-  const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
-  res.writeHead(status, {...SEC_HEADERS, 'Content-Length':buf.length, ...(typeof body === 'object' && !Buffer.isBuffer(body) ? {'Content-Type':'application/json; charset=utf-8'} : {}), ...headers});
+  const json = typeof body === 'object' && !Buffer.isBuffer(body);
+  let buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
+  // page data for administrators runs to megabytes with thousands of people: gzip it (about ten times smaller) when the browser accepts it
+  const gz = json && buf.length > 2048 && /\bgzip\b/.test(res.req?.headers?.['accept-encoding'] || '');
+  if (gz) buf = zlib.gzipSync(buf, {level:1});
+  res.writeHead(status, {...SEC_HEADERS, 'Content-Length':buf.length, ...(json ? {'Content-Type':'application/json; charset=utf-8', Vary:'Accept-Encoding'} : {}), ...(gz ? {'Content-Encoding':'gzip'} : {}), ...headers});
   res.end(buf);
 }
 const sendErr = (res, status, msg, extra) => send(res, status, {error:msg, ...extra});

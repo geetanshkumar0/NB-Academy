@@ -653,6 +653,7 @@ Object.assign(A, {
     ui.hrBulk = null; render(); hrDoneModal(results, v.rows.filter(r => r.errors.length).map(r => ({who:`Line ${r.line}${r.email ? ` (${r.email})` : ''}`, why:r.errors.join('; ')})));
   },
   hrCsvTemplate: () => download('hr-course-assign-template.csv', 'Emp ID,Emp Email,Full Name,Date Of Joining,Course Name\n'),
+  retryFailed: async () => { const r = await act('retryFailedEmails', {}, null, {silent:true}); if (r !== FAIL) { render(); toast(r.n ? `${r.n} failed email${r.n === 1 ? '' : 's'} queued again` : 'No failed emails'); } },
   hrTemplate: () => download('hr-course-assign-template.xlsx', XL.hrTemplate(), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
   hrSheetCheck: async () => {
     try { const r = await B.req('POST', '/api/hr-sheet/sync', {preview:true}); openModal('Check of the Google Sheet', `${hrSheetResult(r.result)}<p class="muted small">Nothing was changed. ${S.site.hrSheet?.on ? 'The next read (within 5 minutes, or Read now) does this.' : 'Switch the sync on to do this.'}</p><div class="mfoot"><button class="btn primary" data-act="closeModal">Close</button></div>`); }

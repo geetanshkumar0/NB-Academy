@@ -9,6 +9,7 @@ const path = require('node:path');
 const net = require('node:net');
 const http = require('node:http');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
@@ -1684,6 +1685,41 @@ test('email links typed as "https//…" are repaired: in saved templates, at sta
   assert.ok(!/https\/\//.test(m.text + m.html)); assert.match(m.html, /href="https:\/\/lms\.nbacademy\.in\/help"/);
   Core.tidyData(getState(), {now:() => Date.now(), uid:p => p + Date.now()}); assert.equal(getState().site.templates.assigned.body, 'See https://lms.nbacademy.in/help');
   await op(a, 'saveTemplate', {key:'assigned', reset:true});
+});
+
+test('big uploads stay fast: one starting-password hash, pages for thousands of people, no queued email dropped', async () => {
+  const a = await login('admin'), c1 = getState().courses.find(c => c.id === 'c1');
+  const rows = ['username,fullname,email,course1,role1']; for (let i = 0; i < 300; i++) rows.push(`load.u${i},Load User ${i},load.u${i}@corp.example,${c1.shortname},Learner`);
+  let t = Date.now(); const r = await op(a, 'uploadUsers', {csv:rows.join('\n'), welcome:false}); const ms = Date.now() - t;
+  assert.equal(r.status, 200, r.text); assert.equal(r.json.result.created, 300); assert.ok(ms < 5000, `300 users uploaded in ${ms} ms`);
+  const made = getState().users.filter(u => u.username.startsWith('load.u'));
+  assert.equal(new Set(made.map(u => u.pwhash)).size, 1, 'the starting password is hashed once'); assert.ok(made.every(u => u.mustChangePassword));
+  assert.equal((await call('POST', '/api/login', {username:'load.u7', password:'Welcome@1'})).status, 200, 'and still works for signing in');
+  // an administrator's page data with 3,000+ people (it took 34 s at 2,000 before the indexes)
+  const S = getState(), add = []; for (let i = 0; i < 2700; i++) add.push({...made[0], id:'u_load' + i, username:'loadx' + i, email:`loadx${i}@corp.example`});
+  S.users.push(...add); add.forEach((u, i) => S.enrol.push({id:'e_load' + i, courseId:'c1', userId:u.id, role:'student', time:Date.now()}));
+  try {
+    t = Date.now(); const V = Core.view(S, 'u1'); const vms = Date.now() - t; assert.ok(V.users.length > 3000); assert.ok(vms < 3000, `admin view for 3,000+ people in ${vms} ms`);
+    const tr = getState().users.find(u => u.username === 'rohan'); t = Date.now(); Core.view(S, tr.id); assert.ok(Date.now() - t < 3000, 'trainer view too');
+    assert.ok(Core.H(S, tr.id).trainerScope().has('u_load5'), 'trainer scope still lists the course learners');
+  } finally { S.users = S.users.filter(u => !u.id.startsWith('u_load')); S.enrol = S.enrol.filter(e => !e.id.startsWith('e_load')); }
+  // trimming the email list never drops one still waiting to be sent
+  const ob = getState().outbox;
+  for (let i = 0; i < 3005; i++) ob.push({id:'m_load' + i, to:`q${i}@corp.example`, subject:'s', body:'b', status:i < 2 ? 'sent' : 'queued', time:Date.now()});
+  await op(a, 'nudge', {cid:'c1', users:[getState().users.find(u => u.username === 'asha').id]});
+  assert.equal(getState().outbox.filter(m => String(m.id).startsWith('m_load') && m.status === 'sent').length, 0, 'sent ones go first'); assert.equal(getState().outbox.filter(m => String(m.id).startsWith('m_load') && m.status === 'queued').length, 3003, 'queued emails kept');
+  getState().outbox.splice(0, getState().outbox.length, ...getState().outbox.filter(m => !String(m.id).startsWith('m_load')));
+  // page data is gzipped for browsers that accept it
+  const gz = await new Promise((res, rej) => http.get(base + '/api/site', {headers:{'Accept-Encoding':'gzip', 'X-NB-Request':'1'}}, r => { const ch = []; r.on('data', d => ch.push(d)); r.on('end', () => res({enc:r.headers['content-encoding'], buf:Buffer.concat(ch)})); }).on('error', rej));
+  if (gz.buf.length > 2048 || gz.enc) { assert.equal(gz.enc, 'gzip'); assert.ok(JSON.parse(zlib.gunzipSync(gz.buf)).site); }
+  const big = await new Promise((res, rej) => http.get(base + '/api/state', {headers:{'Accept-Encoding':'gzip', Cookie:a, 'X-NB-Request':'1'}}, r => { const ch = []; r.on('data', d => ch.push(d)); r.on('end', () => res({enc:r.headers['content-encoding'], buf:Buffer.concat(ch)})); }).on('error', rej));
+  assert.equal(big.enc, 'gzip'); assert.ok(JSON.parse(zlib.gunzipSync(big.buf)).state.users.length > 100);
+  // failed emails: all sent again at once (administrators only)
+  getState().outbox.push({id:'m_fail1', to:'f1@corp.example', subject:'s', body:'b', status:'failed', tries:3, error:'550', time:Date.now()}, {id:'m_fail2', to:'f2@corp.example', subject:'s', body:'b', status:'failed', tries:3, error:'550', time:Date.now()});
+  assert.equal((await op(await login('rohan'), 'retryFailedEmails', {})).status, 403);
+  const rr = await op(a, 'retryFailedEmails', {}); assert.equal(rr.status, 200, rr.text); assert.equal(rr.json.result.n, 2);
+  assert.ok(getState().outbox.filter(m => m.id.startsWith?.('m_fail')).every(m => m.status === 'queued' && m.tries === 0 && !m.error));
+  getState().outbox.splice(0, getState().outbox.length, ...getState().outbox.filter(m => !String(m.id).startsWith('m_fail')));
 });
 
 test('large files upload in pieces, in parallel and in any order, and are joined on the server', async () => {

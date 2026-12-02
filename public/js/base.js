@@ -269,7 +269,8 @@ if (!SERVER) inlineEmailIcons();
 let S = null, h = null;
 const ui = {editing:false, view:{name:'dashboard', p:{}}, cal:null, attempt:null, timer:null, confirmFn:null, loginErr:'', replyTo:null, lesson:null, msgWith:null, gloss:{letter:'', q:''}, grp:'', csv:null, upload:{}, saveT:null,
   mode:null, mfaTicket:null, loginView:'login', token:null, lastActive:Date.now(), team:{cohort:'', filter:'all', course:''}, ana:{group:'department', department:'', course:''}};
-function setState(st) { S = st; h = S ? C.H(S, S.me) : null; if (S) { applyBranding(); applyPrefs(); LOGO = logoHTML(); if (typeof watchDone === 'function') watchDone(); } }
+// h uses read-only indexes (the browser never changes these lists itself); they are rebuilt on every render
+function setState(st) { S = st; h = S ? C.H(S, S.me).freeze() : null; if (S) { applyBranding(); applyPrefs(); LOGO = logoHTML(); if (typeof watchDone === 'function') watchDone(); } }
 const FAIL = Symbol('fail');
 async function act(name, payload, okMsg, opts = {}) {
   try {
@@ -415,6 +416,7 @@ function onboardingStep() {
 }
 function render() {
   if (!S) { app.innerHTML = viewLogin(); return; }
+  if (h) h.freeze();
   const step = onboardingStep();
   if (step) { app.innerHTML = viewOnboarding(step); return; }
   const V = VIEWS[ui.view.name] || VIEWS.dashboard;

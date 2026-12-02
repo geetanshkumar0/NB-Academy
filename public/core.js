@@ -109,15 +109,24 @@ function H(S, meId) {
   const h = {};
   const NOW = Date.now();
   h.S = S; h.meId = meId;
-  h.user = id => S.users.find(u => u.id === id);
+  /* Read-only indexes, used only while h.frozen (Core.view builds a page's data and changes nothing). Lookups by scanning the
+     lists made pages slow down with the square of the number of people (34 s for an admin at 2,000 users). */
+  let ix = null;
+  const index = () => { if (ix) return ix; ix = {users:new Map(S.users.map(u => [u.id, u])), courses:new Map(S.courses.map(c => [c.id, c])), roles:new Map(S.roles.map(r => [r.id, r])), enrol:new Map(), byCourse:new Map(), byUser:new Map()};
+    for (const e of S.enrol) { const k = e.courseId + '\u0000' + e.userId; if (!ix.enrol.has(k)) ix.enrol.set(k, e); (ix.byCourse.get(e.courseId) || ix.byCourse.set(e.courseId, []).get(e.courseId)).push(e); (ix.byUser.get(e.userId) || ix.byUser.set(e.userId, []).get(e.userId)).push(e); }
+    return ix; };
+  h.freeze = () => { h.frozen = true; ix = null; return h; };
+  h.enrolsOfCourse = cid => h.frozen ? (index().byCourse.get(cid) || []) : S.enrol.filter(e => e.courseId === cid);
+  h.enrolsOfUser = uid => h.frozen ? (index().byUser.get(uid) || []) : S.enrol.filter(e => e.userId === uid);
+  h.user = id => h.frozen ? index().users.get(id) : S.users.find(u => u.id === id);
   h.me = () => h.user(meId);
   h.fullname = u => (u = typeof u === 'string' ? h.user(u) : u) ? personName(u) : 'Former user';
-  h.course = id => S.courses.find(c => c.id === id);
+  h.course = id => h.frozen ? index().courses.get(id) : S.courses.find(c => c.id === id);
   h.cat = id => S.categories.find(k => k.id === id);
   h.mod = id => S.mods[id];
-  h.role = id => S.roles.find(r => r.id === id);
+  h.role = id => h.frozen ? index().roles.get(id) : S.roles.find(r => r.id === id);
   h.isAdmin = (uid = meId) => !!h.user(uid)?.admin;
-  h.enrolOf = (cid, uid = meId) => S.enrol.find(e => e.courseId === cid && e.userId === uid);
+  h.enrolOf = (cid, uid = meId) => h.frozen ? index().enrol.get(cid + '\u0000' + uid) : S.enrol.find(e => e.courseId === cid && e.userId === uid);
   h.rolesOf = (cid, uid = meId) => { const r = S.sysroles.filter(x => x.userId === uid).map(x => x.roleId); if (cid) { const e = h.enrolOf(cid, uid); if (e) r.push(e.role); } return r; };
   h.has = (cap, cid, uid = meId) => {
     const u = h.user(uid); if (!u || u.suspended) return false; if (u.admin) return true;
@@ -134,7 +143,7 @@ function H(S, meId) {
   /* People who can edit a course are never held back by its learner locks (step-by-step order, overdue lockout, path order), even when also enrolled as a learner */
   h.editsCourse = (cid, uid = meId) => h.has('course:manageactivities', cid, uid);
   h.isLearner = (cid, uid = meId) => { const e = h.enrolOf(cid, uid); return !!e && !!h.role(e.role)?.caps?.['mod:submit']; };
-  h.enrolled = cid => S.enrol.filter(e => e.courseId === cid).map(e => ({e, u:h.user(e.userId)})).filter(x => x.u);
+  h.enrolled = cid => h.enrolsOfCourse(cid).map(e => ({e, u:h.user(e.userId)})).filter(x => x.u);
   h.students = cid => h.enrolled(cid).filter(x => h.role(x.e.role)?.caps?.['mod:submit']).map(x => x.u).sort((a, b) => a.firstname.localeCompare(b.firstname));
   h.teachers = cid => h.enrolled(cid).filter(x => ['editingteacher', 'teacher', 'trainer'].includes(x.e.role)).map(x => x.u);
   h.myCourseIds = () => (h.isAdmin() || h.has('course:view', null)) ? S.courses.map(c => c.id) : S.enrol.filter(e => e.userId === meId).map(e => e.courseId).filter(id => h.course(id));
@@ -251,7 +260,10 @@ function H(S, meId) {
   h.cohortsLed = (uid = meId) => h.seesAll(uid) ? S.cohorts : S.cohorts.filter(c => c.leads.includes(uid));
   h.cohortsTrained = (uid = meId) => S.cohorts.filter(c => c.trainers.includes(uid));
   h.teamMembers = (uid = meId) => [...new Set(h.cohortsLed(uid).flatMap(c => c.members))];
-  h.trainerScope = (uid = meId) => new Set([...h.cohortsTrained(uid).flatMap(c => c.members), ...S.enrol.filter(e => h.has('course:assign', e.courseId, uid)).flatMap(e => h.students(e.courseId).map(u => u.id))]);
+  // each course once (it used to rebuild a course's learner list for every enrolment in it)
+  h.trainerScope = (uid = meId) => { const out = new Set(h.cohortsTrained(uid).flatMap(c => c.members));
+    for (const cid of new Set(S.enrol.map(e => e.courseId))) if (h.has('course:assign', cid, uid)) for (const e of h.enrolsOfCourse(cid)) if (h.role(e.role)?.caps?.['mod:submit'] && h.user(e.userId)) out.add(e.userId);
+    return out; };
   h.sysrole = (roleId, uid = meId) => S.sysroles.some(r => r.userId === uid && r.roleId === roleId);
   h.isTeamLead = (uid = meId) => !!h.user(uid)?.builtinAdmin || h.isModerator(uid) || h.has('team:view', null, uid) && (h.sysrole('teamlead', uid) || h.cohortsLed(uid).length > 0);
   h.isTrainer = (uid = meId) => !!h.user(uid)?.builtinAdmin || h.isModerator(uid) || !!h.user(uid)?.personas?.includes('trainer') || h.cohortsTrained(uid).length > 0 || S.enrol.some(e => e.userId === uid && ['trainer', 'editingteacher', 'teacher'].includes(e.role));
@@ -683,7 +695,8 @@ function fmtD(t) { return t ? new Date(t).toLocaleString('en-IN', {day:'numeric'
 function queueEmail(S, env, u, subject, body, key, html) {
   if (!u?.email) return;
   S.outbox.push({id:env.uid('em'), userId:u.id, to:u.email, toName:personName(u), subject, body, html:html || '', key, time:env.now(), status:S.site.email?.enabled ? 'queued' : 'not sent', tries:0});
-  if (S.outbox.length > 3000) S.outbox.splice(0, S.outbox.length - 3000);
+  // keep the latest 3,000 emails, but never drop one still waiting to be sent (uploads of 1,000+ people queue that many at once)
+  if (S.outbox.length > 3000) { let extra = S.outbox.length - 3000; const kept = S.outbox.filter(m => !(extra > 0 && m.status !== 'queued' && extra-- > 0)); S.outbox.splice(0, S.outbox.length, ...kept); }
 }
 /* ---------- Email icons: drawn here as PNG (email apps do not show SVG), in the site's email colour ---------- */
 const EI = (() => {
@@ -1871,7 +1884,7 @@ const mfaRequired = (S, u) => { const m = S.site.security?.mfa; return !!u && (m
 /* ---------------- Per-user view ---------------- */
 const VIEW_HOOKS = [];
 function view(S, meId) {
-  const h = H(S, meId), me = h.me(); if (!me) return null;
+  const h = H(S, meId).freeze(), me = h.me(); if (!me) return null;
   const site = clone(S.site);
   const mt = S.site.meetings || {}, meetReady = !!(mt.server && (mt.secret || mt.secretInEnv));
   site.emailOn = !!S.site.email?.enabled; // whether emails go out: everyone may know this, only administrators see the settings

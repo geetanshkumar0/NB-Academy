@@ -127,7 +127,11 @@ op('saveNotifySettings', (S, h, p, env) => {
   audit(S, env, h.meId, 'Reminder schedule changed', 'Site', `Reminders ${S.site.reminders.join(', ')} days before; recertification ${S.site.recertDays} days before expiry`);
 });
 op('saveTerms', (S, h, p, env) => { need(h.has('site:config'), 'You cannot change the platform terms.'); S.site.terms.text = req(p.text, 'Terms', 20000); if (p.bump) S.site.terms.version++; audit(S, env, h.meId, 'Platform terms changed', 'Site', `Version ${S.site.terms.version}${p.bump ? ' (everyone must accept again)' : ''}`); });
-op('retryEmail', (S, h, p) => { need(h.has('site:config'), 'Not allowed.'); const m = S.outbox.find(x => x.id === p.id); need(m, 'Email not found.', 404); m.status = 'queued'; m.error = ''; });
+// Retry every failed email at once (e.g. after the mail server refused a burst of welcome emails)
+const requeueFailed = S => { let n = 0; for (const m of S.outbox) if (m.status === 'failed') { m.status = 'queued'; m.tries = 0; m.error = ''; n++; } return n; };
+op('retryFailedEmails', (S, h, p, env) => { need(h.has('site:config'), 'Not allowed.'); const n = requeueFailed(S); if (n) audit(S, env, h.meId, 'Failed emails sent again', '', `${n} email${n === 1 ? '' : 's'}`); return {n}; });
+Core.requeueFailed = requeueFailed;
+op('retryEmail', (S, h, p) => { need(h.has('site:config'), 'Not allowed.'); const m = S.outbox.find(x => x.id === p.id); need(m, 'Email not found.', 404); m.status = 'queued'; m.tries = 0; m.error = ''; });
 
 /* ---------------- Cohorts, learning paths, rules ---------------- */
 const uids = (S, a) => [...new Set((Array.isArray(a) ? a : []).filter(id => S.users.some(u => u.id === id)))];
