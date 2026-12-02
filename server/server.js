@@ -267,7 +267,7 @@ function smtpHint(cfg, msg) {
 /* Email delivery: up to 25 emails per connection and sign-in (Gmail refuses too many sign-ins: 454 4.7.0), then the next batch
    a few seconds later. "Try later" replies (4xx) and Gmail's daily limit (5.4.5) do not count as failures: sending pauses
    (10 minutes, or an hour for the daily limit) and the emails stay queued. */
-let mailPauseUntil = 0;
+let mailPauseUntil = 0, mailPauseWhy = '', mailPauses = 0, mailLastSent = 0;   // pauses in a row: each one waits longer (10, 20, 40, 60 minutes)
 const mailWait = msg => /\b5\.4\.5\b|quota|limit exceeded/i.test(msg) ? 60 * 6e4 : 10 * 6e4;
 async function deliverMail() {
   const cfg = S.site.email; if (mailing || !cfg?.enabled || !cfg.host || Date.now() < mailPauseUntil) return; mailing = true;
@@ -275,7 +275,8 @@ async function deliverMail() {
   try {
     const batch = S.outbox.filter(x => x.status === 'queued').slice(0, 25); if (!batch.length) return;
     for (const m of batch) { m.body = absolutize(m.body, publicBase()); if (m.html) m.html = absolutize(m.html, publicBase()); }
-    const pause = (why, ms) => { mailPauseUntil = Date.now() + ms; console.log(`Email paused for ${Math.round(ms / 6e4)} minutes: ${why}`); };
+    let paused = false;
+    const pause = (why, ms) => { if (paused) return; paused = true; mailPauses++; ms = Math.min(60 * 6e4, Math.max(ms, ms * 2 ** (mailPauses - 1))); mailPauseUntil = Date.now() + ms; mailPauseWhy = why; console.log(`Email paused for ${Math.round(ms / 6e4)} minutes: ${why}`); };
     let res = null;
     try { res = await sendMany(cfg, batch); }
     catch (e) {   // nothing sent: connection or sign-in failed
@@ -284,7 +285,7 @@ async function deliverMail() {
       for (const m of batch) { m.error = e.message + smtpHint(cfg, e.message) + (wait ? ' Sending again automatically shortly.' : ''); if (!wait) { m.tries = (m.tries || 0) + 1; m.status = m.tries >= 3 ? 'failed' : 'queued'; } }
     }
     if (res) res.forEach((r, i) => { const m = batch[i];
-      if (r.ok) { m.status = 'sent'; m.sentAt = Date.now(); m.error = ''; return; }
+      if (r.ok) { m.status = 'sent'; m.sentAt = Date.now(); m.error = ''; mailLastSent = m.sentAt; if (!paused) { mailPauses = 0; mailPauseWhy = ''; } return; }
       const wait = r.temporary || /5\.4\.5|quota/i.test(r.error); m.error = r.error + smtpHint(cfg, r.error);
       if (wait) { pause(r.error, mailWait(r.error)); m.waits = (m.waits || 0) + 1; if (m.waits >= 20) m.status = 'failed'; }
       else { m.tries = (m.tries || 0) + 1; m.status = m.tries >= 3 ? 'failed' : 'queued'; } });
@@ -448,6 +449,8 @@ function viewFor(uid) {
   const V = Core.view(S, uid); if (!V) return V; const keys = {};
   for (const m of Object.values(V.mods || {})) for (const id of [m.type === 'video' && m.fileId, m.type === 'video' && m.captionsId, m.recordingFileId]) if (id && !keys[id]) keys[id] = mediaKey(uid, id);
   V.mediaKeys = keys;
+  // email delivery status for Site administration › Email log
+  if (Core.H(S, uid).has('site:config')) V.mailStatus = {pausedUntil:mailPauseUntil > Date.now() ? mailPauseUntil : 0, why:mailPauseUntil > Date.now() ? mailPauseWhy : '', lastSent:mailLastSent || Math.max(0, ...S.outbox.map(m => m.sentAt || 0)), queued:S.outbox.filter(m => m.status === 'queued').length, failed:S.outbox.filter(m => m.status === 'failed').length};
   if (V.site.hrSheet || Core.H(S, uid).hrAccess() || Core.H(S, uid).has('site:config')) { const k = googleKey(); V.hrSheetAccount = k ? k.client_email : ''; }
   return V;
 }
@@ -684,6 +687,10 @@ async function handle(req, res) {
       if (p.endsWith('/clean')) { const old = Date.now() - 15 * 6e4; try { for (const f of fs.readdirSync(upDir())) if (f.endsWith('.json')) { const id = f.slice(0, -5), u = upRead(id); if (!u || u.touched < old) upDrop(id); } } catch (e) {} }
       return send(res, 200, storageInfo());
     }
+    if (p === '/api/mail/now') {
+      if (!Core.H(S, me.uid).has('site:config')) return sendErr(res, 403, 'Not allowed.');
+      mailPauseUntil = 0; await deliverMail().catch(() => {}); return send(res, 200, {state:viewFor(me.uid)});
+    }
     if (p === '/api/hr-sheet/key') {
       if (!Core.H(S, me.uid).isAdmin() && !Core.H(S, me.uid).has('site:config')) return sendErr(res, 403, 'Only administrators can add the Google service account key.');
       const b = await readJSON(req);
@@ -796,4 +803,4 @@ if (require.main === module) {
   const stop = () => { try { store.save(S); } catch (x) {} process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
-module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, mailPause:v => (v === undefined ? mailPauseUntil : (mailPauseUntil = v)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
+module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};

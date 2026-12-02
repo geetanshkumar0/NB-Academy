@@ -653,6 +653,7 @@ Object.assign(A, {
     ui.hrBulk = null; render(); hrDoneModal(results, v.rows.filter(r => r.errors.length).map(r => ({who:`Line ${r.line}${r.email ? ` (${r.email})` : ''}`, why:r.errors.join('; ')})));
   },
   hrCsvTemplate: () => download('hr-course-assign-template.csv', 'Emp ID,Emp Email,Full Name,Date Of Joining,Course Name\n'),
+  mailNow: async () => { try { const r = await B.req('POST', '/api/mail/now', {}); setState(r.state); render(); toast(S.mailStatus?.pausedUntil ? 'Still refused by the mail service; paused again' : 'Sending'); } catch (e) { toast(e.message, true); } },
   retryFailed: async () => { const r = await act('retryFailedEmails', {}, null, {silent:true}); if (r !== FAIL) { render(); toast(r.n ? `${r.n} failed email${r.n === 1 ? '' : 's'} queued again` : 'No failed emails'); } },
   hrTemplate: () => download('hr-course-assign-template.xlsx', XL.hrTemplate(), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
   hrSheetCheck: async () => {

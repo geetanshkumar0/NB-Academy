@@ -1767,7 +1767,7 @@ test('emails go out in batches over one sign-in; "try later" (454) pauses sendin
   assert.deepEqual(r.map(x => x.ok), [true, false, true], 'a refused address does not stop the others'); assert.match(r[1].error, /550/); assert.equal(r[1].temporary, false);
   assert.equal(auths, 1, 'one sign-in for the batch'); assert.equal(got.length, 2);
   // through the queue: one sign-in per batch of 25, and Google's "too many sign-ins" keeps the emails queued and pauses sending
-  const S = getState(), saved = {...S.site.email}; Object.assign(S.site.email, cfg); mailPause(0);
+  const S = getState(), saved = {...S.site.email}; Object.assign(S.site.email, cfg); mailPause(0, true);
   const ids = []; for (let i = 0; i < 30; i++) { const id = 'm_b' + i; ids.push(id); S.outbox.push({id, to:`p${i}@corp.example`, toName:'', subject:'s', body:'b', status:'queued', time:Date.now()}); }
   const mine = () => S.outbox.filter(m => ids.includes(m.id));
   const parked = S.outbox.filter(m => m.status === 'queued' && !ids.includes(m.id)); parked.forEach(m => { m.status = 'parked'; });
@@ -1778,8 +1778,13 @@ test('emails go out in batches over one sign-in; "try later" (454) pauses sendin
     assert.ok(rest.every(m => m.status === 'queued' && !(m.tries > 0)), 'not counted as failures'); assert.match(rest[0].error, /454 4\.7\.0/);
     assert.ok(mailPause() > Date.now() + 5 * 6e4, 'sending pauses about 10 minutes');
     auths = 0; await deliverMail(); assert.equal(auths, 0, 'nothing tried while paused');
-    mode = 'ok'; mailPause(0); await deliverMail(); assert.equal(mine().filter(m => m.status === 'sent').length, 30, 'sent once Google allows it again');
-  } finally { parked.forEach(m => { m.status = 'queued'; }); Object.assign(S.site.email, saved); mailPause(0); S.outbox.splice(0, S.outbox.length, ...S.outbox.filter(m => !ids.includes(m.id))); }
+    const ms = (await state(await login('admin'))).mailStatus; assert.ok(ms.pausedUntil > Date.now()); assert.match(ms.why, /454/); assert.equal(ms.queued >= 5, true, 'the Email log says why and until when');
+    // refused again: waits longer (backing off instead of provoking the mail service)
+    mailPause(1); const first = await (async () => { await deliverMail(); return mailPause() - Date.now(); })();
+    mailPause(Date.now() - 1); await deliverMail(); assert.ok(mailPause() - Date.now() > first + 5 * 6e4, 'second pause longer than the first');
+    assert.equal((await call('POST', '/api/mail/now', {}, await login('rohan'))).status, 403);
+    mode = 'ok'; mailPause(0, true); await deliverMail(); assert.equal(mine().filter(m => m.status === 'sent').length, 30, 'sent once Google allows it again');
+  } finally { parked.forEach(m => { m.status = 'queued'; }); Object.assign(S.site.email, saved); mailPause(0, true); S.outbox.splice(0, S.outbox.length, ...S.outbox.filter(m => !ids.includes(m.id))); }
 });
 
 test('large files upload in pieces, in parallel and in any order, and are joined on the server', async () => {
