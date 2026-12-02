@@ -36,6 +36,11 @@ module.exports = {
   mergeCourses: [
     {from:'CPMS Tenant Search - NHT (new)', into:'CPMS Tenant Search - NHT'},   // requested 21 Nov 2026
   ],
+  // Once at start-up: give everyone enrolled as a learner in a course (by full or short name) this due date, end of that day (India time).
+  // Same as Participants › Due date for each person: reminders start again and an overdue lock is lifted.
+  setDue: [
+    {course:'Google Sheets - Basics', due:'2026-12-17'},   // requested 2 Dec 2026
+  ],
   unenrolLearner: [
     'geetansh.kumar@nobroker.in',     // requested 10 Nov 2026
   ],

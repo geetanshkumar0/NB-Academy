@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -1720,6 +1720,19 @@ test('big uploads stay fast: one starting-password hash, pages for thousands of 
   const rr = await op(a, 'retryFailedEmails', {}); assert.equal(rr.status, 200, rr.text); assert.equal(rr.json.result.n, 2);
   assert.ok(getState().outbox.filter(m => m.id.startsWith?.('m_fail')).every(m => m.status === 'queued' && m.tries === 0 && !m.error));
   getState().outbox.splice(0, getState().outbox.length, ...getState().outbox.filter(m => !String(m.id).startsWith('m_fail')));
+});
+
+test('a due date for every learner of a course, once, from server/site-admins.js (setDue)', async () => {
+  const S = getState(), c = S.courses.find(x => x.id === 'c1'), learners = S.enrol.filter(e => e.courseId === 'c1' && e.role === 'student'), staff = S.enrol.find(e => e.courseId === 'c1' && e.role !== 'student');
+  assert.ok(learners.length > 0); const staffDue = staff?.due;
+  learners[0].lockNotified = true; learners[0].remindersSent = ['7d'];
+  setDueAtStart([{course:c.shortname.toLowerCase(), due:'2026-12-17'}, {course:'No such course', due:'2026-12-17'}]);
+  const want = Date.UTC(2026, 11, 17, 18, 29);   // 17 Dec 2026 23:59 in India
+  assert.ok(learners.every(e => e.due === want), 'every learner'); assert.equal(learners[0].lockNotified, false); assert.deepEqual(learners[0].remindersSent, []);
+  if (staff) assert.equal(staff.due, staffDue, 'trainers untouched');
+  assert.ok(S.audit.some(a => a.action === 'Due date changed for all learners' && a.target === c.shortname));
+  learners[0].due = 1; setDueAtStart([{course:c.shortname, due:'2026-12-17'}]); assert.equal(learners[0].due, 1, 'once only');
+  assert.ok(!Object.keys(S.site.dueSet).some(k => k.startsWith('no such course')), 'an unknown course is tried again later');
 });
 
 test('large files upload in pieces, in parallel and in any order, and are joined on the server', async () => {

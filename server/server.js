@@ -111,6 +111,23 @@ function ensureSiteAdmins() {
 /* Once per pair listed under "mergeCourses" in server/site-admins.js: move learners and their progress (op mergeCourse),
    after a backup of the database. Courses are found by full or short name (dashes and spaces ignored); if either name
    matches no course or more than one, nothing happens and it is tried again at the next start-up. */
+/* Once per entry (S.site.dueSet): due date for every learner enrolled in a course at that moment, 23:59 India time on the day given */
+function setDueAtStart(list) {
+  const done = S.site.dueSet || (S.site.dueSet = {});
+  const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
+  for (const {course, due} of list || []) {
+    const key = norm(course) + ' @ ' + due; if (done[key]) continue;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(due || '')); if (!m) { console.log(`Due date for "${course}": "${due}" is not a date (YYYY-MM-DD); skipped`); continue; }
+    const when = Date.UTC(+m[1], +m[2] - 1, +m[3], 23, 59) - 330 * 6e4;
+    const found = S.courses.filter(c => norm(c.fullname) === norm(course) || norm(c.shortname) === norm(course));
+    if (found.length !== 1) { console.log(`Due date for "${course}": ${found.length} matching courses; skipped (tried again at the next start)`); continue; }
+    const c = found[0], h = Core.H(S, null); let n = 0;
+    for (const e of S.enrol) if (e.courseId === c.id && h.role(e.role)?.caps?.['mod:submit']) { e.due = when; e.remindersSent = []; e.lockNotified = false; n++; }
+    done[key] = Date.now();
+    Core._.audit(S, env, null, 'Due date changed for all learners', c.shortname, `${n} learner${n === 1 ? '' : 's'} → ${new Date(when + 330 * 6e4).toISOString().slice(0, 10)} 23:59 (server configuration)`);
+    store.save(S); console.log(`Due date ${due} set for ${n} learners in "${c.fullname}".`);
+  }
+}
 function mergeCoursesAtStart(list) {
   const done = S.site.coursesMerged || (S.site.coursesMerged = {});
   const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
@@ -220,6 +237,7 @@ removeAccounts(process.env.NB_REMOVE_ACCOUNTS !== undefined ? process.env.NB_REM
 if (!DEMO) unenrolLearner(siteConfig.unenrolLearner);
 // Once (2 Dec 2026): emails that failed during the big uploads are queued again
 if (!S.site.failedRequeued1) { const n = Core.requeueFailed(S); S.site.failedRequeued1 = Date.now(); if (n) { Core._.audit(S, env, null, 'Failed emails sent again', '', `${n} email${n === 1 ? '' : 's'} (once, at start-up)`); console.log(`${n} failed emails queued again.`); } store.save(S); }
+if (!DEMO) try { setDueAtStart(siteConfig.setDue); } catch (e) { console.log('Due dates at start-up failed: ' + e.message); }
 if (!DEMO) try { mergeCoursesAtStart(siteConfig.mergeCourses); } catch (e) { console.log('Move learners at start-up failed: ' + e.message); }
 
 /* Run an operation. If it fails part-way, reload the last saved state so nothing half-done remains. */
@@ -758,4 +776,4 @@ if (require.main === module) {
   const stop = () => { try { store.save(S); } catch (x) {} process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
-module.exports = {server, getState:() => S, runTick, syncHRSheet, deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
+module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
