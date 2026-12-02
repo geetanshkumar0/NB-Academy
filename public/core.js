@@ -1883,6 +1883,7 @@ const mfaRequired = (S, u) => { const m = S.site.security?.mfa; return !!u && (m
 
 /* ---------------- Per-user view ---------------- */
 const VIEW_HOOKS = [];
+const LARGE_COURSE = 150;
 function view(S, meId) {
   const h = H(S, meId).freeze(), me = h.me(); if (!me) return null;
   const site = clone(S.site);
@@ -1913,7 +1914,11 @@ function view(S, meId) {
   const siteAnalytics = h.has('analytics:site');
   const oversee = uid => siteAnalytics || team.has(uid) || scope.has(uid);
   const overseeCourses = new Set(S.enrol.filter(e => oversee(e.userId) && hrOk(e.courseId)).map(e => e.courseId));
-  V.enrol = S.enrol.filter(e => e.userId === meId || (hrStaff && hrCourse.has(e.courseId)) || (hrOk(e.courseId) && ((viewable.has(e.courseId) && h.has('course:viewparticipants', e.courseId)) || ['editingteacher', 'teacher', 'trainer'].includes(e.role) || oversee(e.userId)))).map(clone);
+  /* Large courses (more than LARGE_COURSE learners): a learner who does not grade or assign there gets the staff, their own
+     group-mates (joining batches excepted) and themselves, not every classmate (a learner's data was 2.4 MB at 4,000 people). */
+  const bigMemo = new Map(), myMates = new Set(S.groups.filter(g => !g.batch && !/ joiners$/.test(g.name) && g.members.includes(meId)).flatMap(g => g.members));
+  const slimCourse = cid => { if (!bigMemo.has(cid)) bigMemo.set(cid, !h.has('grade:viewall', cid) && !h.has('course:assign', cid) && h.enrolsOfCourse(cid).filter(e => e.role === 'student').length > LARGE_COURSE); return bigMemo.get(cid); };
+  V.enrol = S.enrol.filter(e => e.userId === meId || (hrStaff && hrCourse.has(e.courseId)) || (hrOk(e.courseId) && ((viewable.has(e.courseId) && h.has('course:viewparticipants', e.courseId) && (!slimCourse(e.courseId) || e.role !== 'student' || myMates.has(e.userId))) || ['editingteacher', 'teacher', 'trainer'].includes(e.role) || oversee(e.userId)))).map(clone);
   V.groups = clone(S.groups.filter(g => viewable.has(g.courseId) && (h.has('group:manage', g.courseId) || h.has('grade:viewall', g.courseId) || (hrStaff && hrCourse.has(g.courseId)) || g.members.includes(meId))));
   V.mods = {};
   const stripAnswers = vm => {
@@ -1973,6 +1978,19 @@ function view(S, meId) {
   V.audit = h.has('audit:view') ? clone(S.audit.slice(-500)) : [];
   V.auditCount = h.has('audit:view') ? S.audit.length : 0;
   for (const f of VIEW_HOOKS) f(S, h, V);
+  V.courses.forEach(c => { c.learnerCount = h.enrolsOfCourse(c.id).filter(e => e.role === 'student').length; });
+  /* Learners (no oversight of other people): only the people their own data mentions, plus every member of staff, instead of
+     everyone on the site. Trainers, team leads, HR, moderators and administrators keep the full list. */
+  if (!h.isAdmin() && !h.seesAll() && !hrStaff && !h.has('user:manage') && !h.isTeamLead() && !h.trainerScope().size && !S.enrol.some(e => e.userId === meId && e.role !== 'student')) {
+    const ids = new Set(S.users.map(u => u.id)), keep = new Set([meId]);
+    // a course chat's member list (everyone in the course) is not a reason to send everyone: its authors are, via chatMessages
+    const walk = v => { if (typeof v === 'string') { if (ids.has(v)) keep.add(v); } else if (Array.isArray(v)) { for (const x of v) walk(x); } else if (v && typeof v === 'object') for (const k in v) if (k !== 'memberIds') walk(v[k]); };
+    for (const k in V) if (k !== 'users') walk(V[k]);
+    for (const u of S.users) if (u.admin || u.builtinAdmin) keep.add(u.id);
+    for (const r of S.sysroles) keep.add(r.userId);
+    for (const e of S.enrol) if (e.role !== 'student') keep.add(e.userId);
+    V.users = V.users.filter(u => keep.has(u.id));
+  }
   // files: anything referenced by the visible data, plus own uploads and the site logo
   const text = JSON.stringify(V);
   V.files = clone(S.files.filter(f => f.owner === meId || text.includes(f.id)));

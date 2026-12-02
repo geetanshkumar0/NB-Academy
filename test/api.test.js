@@ -1703,6 +1703,16 @@ test('big uploads stay fast: one starting-password hash, pages for thousands of 
     const tr = getState().users.find(u => u.username === 'rohan'); t = Date.now(); Core.view(S, tr.id); assert.ok(Date.now() - t < 3000, 'trainer view too');
     assert.ok(Core.H(S, tr.id).trainerScope().has('u_load5'), 'trainer scope still lists the course learners');
   } finally { S.users = S.users.filter(u => !u.id.startsWith('u_load')); S.enrol = S.enrol.filter(e => !e.id.startsWith('e_load')); }
+  // a learner's data stays small in large courses: staff, own group and themselves, and only the people their data mentions
+  try {
+    S.users.push(...add); add.forEach((u, i) => S.enrol.push({id:'e_load' + i, courseId:'c1', userId:u.id, role:'student', time:Date.now()}));
+    const plain = made[1], tr = S.users.find(u => u.username === 'rohan');
+    const LV = Core.view(S, plain.id), lsize = JSON.stringify(LV).length;
+    assert.ok(lsize < 400000, `learner data ${lsize} bytes `); assert.ok(!LV.users.some(u => u.id === 'u_load9'), 'not every classmate');
+    assert.ok(LV.users.some(u => u.id === tr.id), 'staff still there'); assert.ok(LV.enrol.some(e => e.courseId === 'c1' && e.userId === tr.id));
+    assert.ok(LV.courses.find(c => c.id === 'c1').learnerCount > 2700, 'learner count still known');
+    const TV = Core.view(S, tr.id); assert.ok(TV.enrol.filter(e => e.courseId === 'c1').length > 2700, 'trainers see everyone');
+  } finally { S.users = S.users.filter(u => !u.id.startsWith('u_load')); S.enrol = S.enrol.filter(e => !e.id.startsWith('e_load')); }
   // trimming the email list never drops one still waiting to be sent
   const ob = getState().outbox;
   for (let i = 0; i < 3005; i++) ob.push({id:'m_load' + i, to:`q${i}@corp.example`, subject:'s', body:'b', status:i < 2 ? 'sent' : 'queued', time:Date.now()});

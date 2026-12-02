@@ -656,7 +656,7 @@ async function handle(req, res) {
       if (b.op === 'deleteUser' || (b.op === 'suspendUser' && b.payload?.on)) store.dropUserSessions(b.payload.id);
       if (['setOwnPassword', 'updateProfile'].includes(b.op) && b.payload?.password) { /* keep this session, end others */ }
       if (S.outbox.some(m => m.status === 'queued')) setImmediate(deliverMail);
-      if (b.op === 'heartbeat' || b.op === 'touch' || b.op === 'saveProgress') return send(res, 200, {result});
+      if (['heartbeat', 'touch', 'saveProgress', 'docTime'].includes(b.op)) return send(res, 200, {result}); // frequent, answer only (no page data)
       return send(res, 200, {result, state:viewFor(me.uid)});
     }
     if (p === '/api/admin/storage' || p === '/api/admin/storage/clean') {

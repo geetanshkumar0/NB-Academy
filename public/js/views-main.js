@@ -309,7 +309,8 @@ VIEWS.notifications = () => {
 /* ---------- Messages ---------- */
 function contacts() {
   const ids = new Set();
-  for (const e of S.enrol) if (e.userId !== S.me && S.enrol.some(f => f.userId === S.me && f.courseId === e.courseId)) ids.add(e.userId);
+  const mine = new Set(S.enrol.filter(f => f.userId === S.me).map(f => f.courseId));
+  for (const e of S.enrol) if (e.userId !== S.me && mine.has(e.courseId)) ids.add(e.userId);
   for (const c of S.cohorts) if ([...c.members, ...c.leads, ...c.trainers].includes(S.me)) [...c.members, ...c.leads, ...c.trainers].forEach(x => ids.add(x));
   if (h.isAdmin() || h.has('user:manage')) S.users.forEach(u => ids.add(u.id));
   S.users.filter(u => u.admin).forEach(u => ids.add(u.id));
