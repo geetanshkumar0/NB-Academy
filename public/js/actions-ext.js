@@ -414,16 +414,18 @@ ${validations}</worksheet>`;
   }
   // The template: a Users sheet to fill in, Instructions, and a hidden Lists sheet behind the dropdowns
   function userTemplate() {
-    const teams = C.teamsOf(S), courses = S.courses.filter(c => c.status !== 'archived').map(c => c.shortname), roles = ['Learner', 'Trainer', 'Course author', 'Non-editing teacher'];
+    const teams = C.teamsOf(S), courses = S.courses.filter(c => c.status !== 'archived' && !c.hr).map(c => c.shortname), roles = ['Learner', 'Trainer', 'Course author', 'Non-editing teacher'];
     const COLS = [['username', 'Login name: letters, numbers, dot, dash, underscore', 22], ['fullname', 'Full name, e.g. Ravi Kumar', 28], ['email', 'Work email address', 30], ['team', 'Pick from the list', 30], ['password', `Optional. Leave empty to use ${C.DEFAULT_PASSWORD}`, 20],
       ['course1', 'Optional. Course short name (pick from the list)', 16], ['role1', 'Optional. Default Learner', 16], ['group1', 'Optional. Group in that course (created if missing)', 18],
       ['course2', 'Optional', 14], ['role2', 'Optional', 14], ['group2', 'Optional', 14], ['course3', 'Optional', 14], ['role3', 'Optional', 14], ['group3', 'Optional', 14], ['doj', 'Optional. Date of joining, day first (27/11/2026): learners join the batches of that month and day in their courses', 14]];
     const n = 2000, lastList = l => Math.max(2, l.length + 1);
     const dv = (sq, ref, title, msg) => `<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="${x(title)}" error="${x(msg)}" sqref="${sq}"><formula1>${ref}</formula1></dataValidation>`;
-    const validations = `<dataValidations count="7">${dv(`D2:D${n}`, `Lists!$A$2:$A$${lastList(teams)}`, 'Team', 'Choose a team from the list.')}${[['E', 'H', 'K'], ['F', 'I', 'L']].map((cs, k) => cs.map(c => k === 0 ? dv(`${c}2:${c}${n}`, `Lists!$B$2:$B$${lastList(courses)}`, 'Course', 'Choose a course short name from the list.') : dv(`${c}2:${c}${n}`, `Lists!$C$2:$C$${lastList(roles)}`, 'Role', 'Choose a role from the list.')).join('')).join('')}</dataValidations>`;
-    const users = sheet([COLS.map(c => ({v:c[0], s:1}))], {widths:COLS.map(c => c[2]), freeze:true, validations, textCols:[0, 4, 14]});
+    // dropdown columns found by name, so they always sit on the right column (team; course1-3; role1-3)
+    const L = name => String.fromCharCode(65 + COLS.findIndex(c => c[0] === name)), rng = name => `${L(name)}2:${L(name)}${n}`;
+    const validations = `<dataValidations count="7">${dv(rng('team'), `Lists!$A$2:$A$${lastList(teams)}`, 'Team', 'Choose a team from the list.')}${[1, 2, 3].map(k => dv(rng('course' + k), `Lists!$B$2:$B$${lastList(courses)}`, 'Course', 'Choose a course short name from the list.') + dv(rng('role' + k), `Lists!$C$2:$C$${roles.length + 1}`, 'Role', 'Choose a role from the list.')).join('')}</dataValidations>`;
+    const users = sheet([COLS.map(c => ({v:c[0], s:1}))], {widths:COLS.map(c => c[2]), freeze:true, validations, textCols:['username', 'password', 'doj'].map(k => COLS.findIndex(c => c[0] === k))});
     const instr = sheet([[{v:'How to fill in the Users sheet', s:2}], [''], [{v:'Column', s:1}, {v:'What to enter', s:1}, {v:'Example', s:1}],
-      ...COLS.slice(0, 9).map(([k, d], i) => [k, d + (i < 4 ? ' (required)' : ''), ['asha.verma', 'Asha', 'Verma', 'asha.verma@nobroker.in', teams[0] || '', '', courses[0] || '', 'Learner', 'Batch A'][i]]),
+      ...COLS.slice(0, 8).map(([k, d], i) => [k, d + (i < 4 ? ' (required)' : ''), ({username:'asha.verma', fullname:'Asha Verma', email:'asha.verma@nobroker.in', team:teams[0] || '', password:'', course1:courses[0] || '', role1:'Learner', group1:'Batch A'})[k] ?? '']),
       ['course2 … group3', 'Up to three courses per person, in the same way', ''], ['doj', 'Optional. Date of joining, day first. As a learner in each course the person joins two batches: the month (Nov 2026 joiners) and the day (27 Nov 2026 joiners).', '27/11/2026'], [''],
       ['Notes', 'One person per row on the Users sheet. Keep the header row as it is.', ''],
       ['', 'Team, course and role cells have dropdowns. Values not on the list are refused.', ''],
