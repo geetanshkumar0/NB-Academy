@@ -2003,13 +2003,23 @@ function mayDownloadFile(S, meId, fileId) {
   if (!ms.length) return true;
   const h = H(S, meId); return ms.some(m => h.canEdit(m.courseId));
 }
+/* Quick access check for an activity (and its files), without building the person's whole page data: the course is viewable,
+   the activity visible to them, and they are enrolled or edit the course. Never allows more than view() would; anything else
+   (files in posts, messages, submissions…) falls back to view(). Building view() for every piece of a PDF or every file of a
+   SCORM package made documents and SCORM crawl on a site with thousands of people. */
+function modAccess(S, meId, m) {
+  if (!m || !meId) return false; const h = H(S, meId), cid = m.courseId, me = h.user(meId); if (!me || me.suspended) return false;
+  if (!h.canView(cid) || (!m.visible && !h.has('course:viewhidden', cid))) return false;
+  return !!h.enrolOf(cid) || h.canEdit(cid);
+}
 function canReadFile(S, meId, fileId) {
   const f = S.files.find(x => x.id === fileId); if (!f) return false;
   if (S.site.branding?.logo === fileId) return true;
+  for (const m of Object.values(S.mods)) if ((m.fileId === fileId || m.captionsId === fileId || m.recordingFileId === fileId || m.packageId === fileId) && modAccess(S, meId, m)) return true;
   const V = view(S, meId); return !!V && V.files.some(x => x.id === fileId);
 }
 
-return {VERSION, TYPES, MANUAL, QTYPES, WS_PHASES, CAPS, BUILTIN_ROLES, ARRAYS, MAPS, H, seed, emptyState, defaultSite, OPS, run, login, authenticate, mfaRequired, view, canReadFile, mayDownloadFile, DOC_SECONDS,
+return {VERSION, TYPES, MANUAL, QTYPES, WS_PHASES, CAPS, BUILTIN_ROLES, ARRAYS, MAPS, H, seed, emptyState, defaultSite, OPS, run, login, authenticate, mfaRequired, view, canReadFile, modAccess, mayDownloadFile, DOC_SECONDS,
   gradeQ, correctText, reviewOf, parseCSV, csvGrid, sheetDay, dayText, joinBatches, fixLinks, HR_CERT_ART, hrCertDate, validateUserRows, backupCourse, OpError, clone, sha256, verifyAudit, DEFAULT_TEMPLATES, TEMPLATE_VARS, fill, linkTo, fmtD, renderEmail, emailPalette,
   DEFAULT_PASSWORD, USERNAME_RE, sameName, findUser, TEAMS, teamsOf, normTeam, tidyData, normSiteUrl, personName, fullNameOf, parseQuestionRows, liveWhere, liveEnd, emailIcon:EI.iconPng, EMAIL_ICONS:EI.NAMES, setEmailIconUrl:fn => { emailIconUrl = fn; }, _:{emailLayoutFor:(S, subject, text) => emailLayout(S, '', subject, text, {}), OPS, op, need, req, str, D, notify, notifyT, queueEmail, log, audit, checkBadges, issueCert, checkPassword, modOf, courseOf, mustView, mustSeeMod, mustLearn, cleanFiles, makeToken, useToken, welcomeUser, assignCourse, applyRules, VIEW_HOOKS, SEED_HOOKS}};
 });

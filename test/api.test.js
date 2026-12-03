@@ -1863,6 +1863,24 @@ test('Help center: a learner chats with the administrators; each sees only what 
   assert.equal((await op(learner, 'supportSend', {text:'x'.repeat(2001)})).status, 400);
 });
 
+test('file and SCORM access is checked quickly (not by building the whole page data) and still follows the same rules', async () => {
+  const S = getState(), c1 = S.courses.find(c => c.id === 'c1'), sec = c1.sections[0];
+  const f = {id:'f_fast', name:'handbook.pdf', type:'application/pdf', size:10, owner:'u1', time:Date.now()}; S.files.push(f);
+  const m = {id:'m_fast', courseId:'c1', sectionId:sec.id, type:'file', name:'Handbook', fileId:'f_fast', visible:true}; S.mods[m.id] = m; sec.mods = [...(sec.mods || []), m.id];
+  const asha = S.users.find(u => u.username === 'asha'), outsider = S.users.find(u => !S.enrol.some(e => e.userId === u.id && e.courseId === 'c1') && !Core.H(S, u.id).isAdmin() && !u.suspended && !Core.H(S, u.id).has('course:view', 'c1'));
+  try {
+    assert.equal(Core.canReadFile(S, asha.id, 'f_fast'), true, 'enrolled learner');
+    if (outsider) assert.equal(Core.canReadFile(S, outsider.id, 'f_fast'), false, 'not enrolled: no');
+    m.visible = false; assert.equal(Core.modAccess(S, asha.id, m), false, 'hidden activity: no'); assert.equal(Core.canReadFile(S, asha.id, 'f_fast'), Core.view(S, asha.id).files.some(x => x.id === 'f_fast'), 'same answer as the page data');
+    m.visible = true;
+    // speed with thousands of people on the site
+    const add = []; for (let i = 0; i < 3000; i++) add.push({...asha, id:'u_fast' + i, username:'fast' + i, email:`fast${i}@corp.example`});
+    S.users.push(...add); add.forEach((u, i) => S.enrol.push({id:'e_fast' + i, courseId:'c1', userId:u.id, role:'student', time:Date.now()}));
+    let t = Date.now(); for (let i = 0; i < 50; i++) assert.ok(Core.canReadFile(S, 'u_fast' + i, 'f_fast')); const ms = Date.now() - t;
+    assert.ok(ms < 500, `50 file checks in ${ms} ms (was a whole page data build each)`);
+  } finally { S.users = S.users.filter(u => !u.id.startsWith('u_fast')); S.enrol = S.enrol.filter(e => !e.id.startsWith('e_fast')); delete S.mods.m_fast; sec.mods = (sec.mods || []).filter(x => x !== 'm_fast'); S.files = S.files.filter(x => x.id !== 'f_fast'); }
+});
+
 test('large files upload in pieces, in parallel and in any order, and are joined on the server', async () => {
   const a = await login('admin'), piece = 256 * 1024;
   const data = Buffer.alloc(piece * 2 + 1234); for (let i = 0; i < data.length; i++) data[i] = (i * 31 + 7) & 255;

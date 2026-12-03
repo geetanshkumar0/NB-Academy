@@ -609,7 +609,7 @@ async function handle(req, res) {
     if (req.method === 'GET' && p.startsWith('/scorm/')) {
       const me = currentUser(req); if (!me) return sendErr(res, 401, 'Please log in.');
       const [, , cmid, ...rest] = p.split('/'); const m = S.mods[cmid];
-      if (!m || m.type !== 'scorm' || !accessOk(me.uid + '\u0000s\u0000' + cmid, () => { const V = Core.view(S, me.uid); return V?.mods[cmid] && !V.mods[cmid].oversightOnly; })) return sendErr(res, 404, 'Not found.');
+      if (!m || m.type !== 'scorm' || !accessOk(me.uid + '\u0000s\u0000' + cmid, () => { if (Core.modAccess(S, me.uid, m)) return true; const V = Core.view(S, me.uid); return V?.mods[cmid] && !V.mods[cmid].oversightOnly; })) return sendErr(res, 404, 'Not found.');
       const page = (title, msg) => send(res, 200, `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:15px/1.5 system-ui,sans-serif;padding:24px;color:#15212b"><h2 style="margin:0 0 8px">${title}</h2><p>${msg.replace(/[<>&]/g, c => ({'<':'&lt;', '>':'&gt;', '&':'&amp;'}[c]))}</p></body>`, {'Content-Type':'text/html; charset=utf-8'});
       try { ensureScorm(m); } catch (e) { return page('This SCORM package could not be opened', e.message + ' Ask an administrator to upload the package again.'); }
       const dir = store.scormDir(cmid); let rel; try { rel = decodeURIComponent(rest.join('/')); } catch (e) { return sendErr(res, 400, 'Bad file name.'); }

@@ -66,7 +66,15 @@ class Store {
     const seen = new Set(), writes = [];
     // emails already sent or failed never change: skip turning them into text again at every save (thousands after big uploads)
     const done = this.doneMail || (this.doneMail = new WeakSet());
-    const consider = (coll, id, obj) => { const key = coll + '\u0000' + id; seen.add(key); if (done.has(obj) && this.cache.has(key)) return; const json = JSON.stringify(obj); if (this.cache.get(key) !== json) writes.push([coll, id, json, key]); else if (coll === 'outbox' && (obj.status === 'sent' || obj.status === 'failed')) done.add(obj); };
+    /* Queued emails (thousands while the mail service holds them back, each a full HTML email) change only when the sender works
+       on them: compare a short signature of the fields that change instead of turning each one into text again at every save,
+       which cost about 24 ms per save at 3,000 queued emails and slowed every click on the site. */
+    const sigs = this.mailSig || (this.mailSig = new Map());
+    const mailSig = o => `${o.status}|${o.tries || 0}|${o.waits || 0}|${o.sentAt || 0}|${(o.error || '').length}|${(o.body || '').length}|${(o.html || '').length}|${o.to}|${o.subject}`;
+    const consider = (coll, id, obj) => { const key = coll + '\u0000' + id; seen.add(key); if (done.has(obj) && this.cache.has(key)) return;
+      let sig; if (coll === 'outbox') { sig = mailSig(obj); if (sigs.get(key) === sig && this.cache.has(key)) return; }
+      const json = JSON.stringify(obj); if (this.cache.get(key) !== json) writes.push([coll, id, json, key]); else if (coll === 'outbox' && (obj.status === 'sent' || obj.status === 'failed')) done.add(obj);
+      if (sig) sigs.set(key, sig); };
     consider('site', 'site', S.site);
     for (const k of Core.ARRAYS) S[k].forEach(row => { if (row._o == null) row._o = ++this.seq; consider(k, String(row.id), row); });
     for (const k of Core.MAPS) for (const [id, v] of Object.entries(S[k])) consider(k, id, v);
@@ -78,7 +86,7 @@ class Store {
       for (const [c, id, json, key] of writes) { this.q.put.run(c, id, json); this.cache.set(key, json); }
       for (const key of dels) { const [c, id] = key.split('\u0000'); this.q.del.run(c, id); this.cache.delete(key); }
       this.db.exec('COMMIT');
-    } catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    } catch (e) { this.db.exec('ROLLBACK'); this.mailSig?.clear(); throw e; }
     return writes.length + dels.length;
   }
   /* Quick save after a progress report (video position, document time, SCORM data, time spent, course opened).
