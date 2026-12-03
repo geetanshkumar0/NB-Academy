@@ -2,7 +2,7 @@
 'use strict';
 
 const ADMIN_GROUPS = [
-  ['Site', [['general', 'General', 'site:config'], ['branding', 'Branding and certificates', 'site:config'], ['security', 'Security', 'site:config'], ['integrations', 'Email, sign-in and meetings', 'site:config'], ['notifications', 'Notifications and terms', 'site:config'], ['hrsheet', 'HR Google Sheet', 'site:config'], ['outbox', 'Email log', 'site:config']]],
+  ['Site', [['general', 'General', 'site:config'], ['live', 'Live dashboard', 'site:config'], ['branding', 'Branding and certificates', 'site:config'], ['security', 'Security', 'site:config'], ['integrations', 'Email, sign-in and meetings', 'site:config'], ['notifications', 'Notifications and terms', 'site:config'], ['hrsheet', 'HR Google Sheet', 'site:config'], ['outbox', 'Email log', 'site:config']]],
   ['People', [['users', 'Users', 'user:manage'], ['upload', 'Upload users', 'user:upload'], ['cohorts', 'Cohorts and mapping', 'cohort:manage'], ['roles', 'Roles and permissions', 'role:manage']]],
   ['Learning', [['courses', 'Courses and categories', 'course:create'], ['paths', 'Learning paths and rules', 'path:manage'], ['qbank', 'Question bank', 'qbank:manage'], ['restore', 'Restore course', 'backup:restore']]],
   ['Compliance', [['audit', 'Audit log', 'audit:view'], ['logs', 'Activity logs', 'site:viewlogs']]]];
@@ -14,6 +14,39 @@ VIEWS.admin = (p) => {
 };
 const ADMIN = {};
 ADMIN.hrsheet = () => hrSheetPanel();
+/* Live dashboard: who is online now, where they are, and what was just completed. Refreshes itself every 10 s while open. */
+ADMIN.live = () => { setTimeout(liveLoad, 0); return `<div id="livebox">${ui.liveData ? liveHTML(ui.liveData) : '<p class="muted">Loading…</p>'}</div>`; };
+async function liveLoad() {
+  if (ui.liveTimer) clearTimeout(ui.liveTimer);
+  const box = document.getElementById('livebox'); if (!box) return;
+  try {
+    ui.liveData = B.server ? (await B.req('GET', '/api/live-now')).live : C.liveNow(S, S.me, [{uid:S.me, t:now(), first:now(), view:ui.view.name}], now());
+    const again = document.getElementById('livebox'); if (again) { const sc = again.querySelector('.livescroll')?.scrollTop; again.innerHTML = liveHTML(ui.liveData); const ls = again.querySelector('.livescroll'); if (ls && sc) ls.scrollTop = sc; }
+  } catch (e) { const again = document.getElementById('livebox'); if (again && !ui.liveData) again.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  if (document.getElementById('livebox')) ui.liveTimer = setTimeout(liveLoad, 10e3);
+}
+const liveF = () => (ui.liveF ||= {course:'', q:'', only:''});
+function liveHTML(L) {
+  const f = liveF(), q = f.q.trim().toLowerCase();
+  const match = x => (!f.course || x.cid === f.course) && (!q || `${x.name} ${x.email || ''} ${x.team || ''} ${x.course} ${x.mod}`.toLowerCase().includes(q));
+  const people = L.people.filter(x => match(x) && (f.only !== 'learning' || x.cid)), done = L.done.filter(match);
+  const since = t => { const m = Math.max(0, Math.round((L.now - t) / 60e3)); return m < 1 ? 'just now' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+  const seen = t => { const s = Math.round((L.now - t) / 1000); return s < 45 ? '<span class="chip ok">Active</span>' : `<span class="muted small">${s < 90 ? '1 min' : '2 min'} ago</span>`; };
+  const where = x => x.cid ? `<div class="row" style="flex-wrap:nowrap;gap:8px">${x.type ? icon(x.type, 'sm') : ''}<div style="min-width:0"><button class="link" data-go="${x.mid ? 'mod' : 'course'}" data-id="${x.mid || x.cid}">${esc(x.mod || x.course)}</button>${x.mid ? `<div class="muted small">${esc(x.course)}</div>` : ''}</div></div>` : `<span class="muted">${esc(LIVE_PAGES[x.view] || 'Browsing')}</span>`;
+  const tiles = [['Online now', L.online, 'st-active'], ['Learning in a course', L.learning, 'st-in'], ['Activities completed · last hour', L.hour, 'st-done'], ['Courses completed today', L.coursesToday, 'st-done']];
+  const courses = L.courses.map(c => `<option value="${c.cid}" ${f.course === c.cid ? 'selected' : ''}>${esc(c.course)}</option>`).join('');
+  return `<p class="muted small" style="margin-bottom:12px"><span class="livedot"></span> Live · updates every 10 seconds · last update ${new Date(L.now).toLocaleTimeString([], {hour:'numeric', minute:'2-digit', second:'2-digit'})}</p>
+  <div class="stats" style="margin-bottom:18px">${tiles.map(([l, n, k]) => `<div class="stat statbtn ${k}" style="cursor:default"><b>${n}</b><span class="muted small">${l}</span></div>`).join('')}</div>
+  <div class="row" style="gap:10px;margin-bottom:14px"><input type="search" class="sel-sm" id="live-q" placeholder="Search name, email, team or course" value="${esc(f.q)}" style="min-width:260px">
+    <select class="sel-sm" data-change="liveCourse"><option value="">All courses</option>${courses}</select>
+    <select class="sel-sm" data-change="liveOnly"><option value="">Everyone online</option><option value="learning" ${f.only === 'learning' ? 'selected' : ''}>Only people in a course</option></select></div>
+  ${L.courses.length ? `<section class="block" style="margin-bottom:18px"><header><h3>By course</h3></header><div class="tablewrap"><table class="table"><thead><tr><th>Course</th><th class="num">Learning now</th><th class="num">Activities completed · last hour</th><th class="num">Completed the course today</th></tr></thead><tbody>
+    ${L.courses.filter(c => !f.course || c.cid === f.course).map(c => `<tr><td><button class="link" data-act="liveCourseRow" data-id="${c.cid}">${esc(c.course)}</button></td><td class="num">${c.now}</td><td class="num">${c.hour}</td><td class="num">${c.today}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+  <div class="dash"><section class="block"><header><h3>Online now · ${people.length}</h3></header>
+    ${people.length ? `<div class="tablewrap livescroll"><table class="table"><thead><tr><th>Person</th><th>Where</th><th class="num">Progress</th><th>For</th><th>Status</th></tr></thead><tbody>${people.map(x => `<tr><td><button class="link" data-go="profile" data-id="${x.uid}">${esc(x.name)}</button><div class="muted small">${esc(x.team || x.email)}</div></td><td>${where(x)}</td><td class="num">${x.progress == null ? '<span class="muted">—</span>' : x.progress + '%'}</td><td class="small" style="white-space:nowrap">${since(x.since)}</td><td>${seen(x.seen)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nobody is online right now.</div>'}</section>
+  <aside class="block"><header><h3>Just completed · last hour</h3></header><div class="bb stack livescroll" style="gap:12px">${done.length ? done.map(d => `<div class="row" style="flex-wrap:nowrap;align-items:flex-start;gap:10px">${icon(d.type === 'course' ? 'certificate' : d.type, 'sm')}<div style="min-width:0"><b class="small">${esc(d.name)}</b> <span class="small">${esc(d.what.toLowerCase())}</span><div class="small">${esc(d.mod || d.course)}</div><div class="muted small">${d.mod ? esc(d.course) + ' · ' : ''}${since(d.t)} ago</div></div></div>`).join('') : '<p class="muted small">Nothing completed in the last hour.</p>'}</div></aside></div>`;
+}
+const LIVE_PAGES = {dashboard:'Dashboard', mycourses:'My learning', library:'Library', calendar:'Calendar', admin:'Site administration', profile:'A profile', notifications:'Notifications', messages:'Messages', mybadges:'Badges', helpcenter:'Help center', analytics:'Analytics', hrcourses:'HR courses', hranalytics:'HR Analytics', trainer:'Trainer workspace', team:'Team workspace', sessions:'Live sessions', session:'A live session'};
 ADMIN.general = () => `<div class="stats" style="margin-bottom:22px">
     <div class="stat"><b>${S.users.length}</b><span class="muted small">Users</span></div><div class="stat"><b>${S.courses.length}</b><span class="muted small">Courses</span></div>
     <div class="stat"><b>${S.enrol.length}</b><span class="muted small">Enrolments</span></div><div class="stat"><b>${S.cohorts.length}</b><span class="muted small">Cohorts</span></div></div>

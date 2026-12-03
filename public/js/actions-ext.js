@@ -787,3 +787,14 @@ Object.assign(F, {
 document.addEventListener('keydown', e => { if (e.target.id === 'hptext' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (e.target.form) submitForm(e.target.form); } });
 // From a Help center notification: the dashboard with the chat open on that conversation
 VIEWS.helpcenter = p => { if (p.id) help.tid = p.id; queueMicrotask(() => { if (!help.open) A.helpToggle(); else loadSupport(); }); return VIEWS.dashboard({}); };
+
+/* Live dashboard filters (redraw from the last data; the 10 s refresh keeps going) */
+Object.assign(A, {liveCourseRow: el => { liveF().course = el.dataset.id; const b = document.getElementById('livebox'); if (b && ui.liveData) b.innerHTML = liveHTML(ui.liveData); }});
+document.addEventListener('change', e => {
+  const k = e.target.dataset?.change; if (k !== 'liveCourse' && k !== 'liveOnly') return;
+  liveF()[k === 'liveCourse' ? 'course' : 'only'] = e.target.value; const b = document.getElementById('livebox'); if (b && ui.liveData) b.innerHTML = liveHTML(ui.liveData);
+});
+document.addEventListener('input', e => {
+  if (e.target.id !== 'live-q') return; liveF().q = e.target.value; const b = document.getElementById('livebox'); if (!b || !ui.liveData) return;
+  const pos = e.target.selectionStart; b.innerHTML = liveHTML(ui.liveData); const i = document.getElementById('live-q'); if (i) { i.focus(); i.setSelectionRange(pos, pos); }
+});

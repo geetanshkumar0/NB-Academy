@@ -67,6 +67,14 @@ let S;
    for a few minutes; any change other than a progress report forgets it all. */
 const ACCESS = new Map(), ACCESS_MS = 5 * 60e3; let accessGen = 0;
 const SCORM_OK = new Map(), SCORM_PATHS = new Map(), GZ_JOBS = new Map(), GZ_DIR = path.join(DATA, 'scorm-gz');
+/* Who is on the site right now: last report per person (page, course, activity), in memory only */
+const PRESENCE = new Map();
+function seen(uid, b = {}) {
+  const now = Date.now(), was = PRESENCE.get(uid), id = v => (typeof v === 'string' && /^[\w-]{1,80}$/.test(v) ? v : null);
+  const mid = id(b.mid) && S.mods[b.mid] ? b.mid : null, cid = mid ? S.mods[mid].courseId : (id(b.cid) && S.courses.some(c => c.id === b.cid) ? b.cid : null);
+  PRESENCE.set(uid, {uid, t:now, first:was && now - was.t < 5 * 60e3 ? was.first : now, view:String(b.view || '').slice(0, 40), cid, mid});
+  if (PRESENCE.size > 20000) for (const [k, v] of PRESENCE) if (now - v.t > 10 * 60e3) PRESENCE.delete(k);
+}
 function accessOk(key, check) {
   const hit = ACCESS.get(key), now = Date.now(); if (hit && hit.gen === accessGen && now - hit.t < ACCESS_MS) return true;
   const ok = !!check(); if (ok) { if (ACCESS.size > 50000) ACCESS.clear(); ACCESS.set(key, {gen:accessGen, t:now}); } return ok;
@@ -716,8 +724,12 @@ async function handle(req, res) {
       } catch (er) { return redirect(res, '/?sso_error=' + encodeURIComponent(er.message)); }
     }
 
+    // Live dashboard for administrators: who is online now and what was just completed (polled every 10 s while open)
+    if (req.method === 'GET' && p === '/api/live-now') { const me = currentUser(req); if (!me) return sendErr(res, 401, 'Please sign in.'); const live = Core.liveNow(S, me.uid, [...PRESENCE.values()], Date.now()); seen(me.uid, {view:'admin'}); return send(res, 200, {live}, {'Cache-Control':'no-store'}); }
     if (req.method !== 'POST') return sendErr(res, 404, 'Not found.');
     checkCsrf(req);
+    // The browser says every 30 s which page the person is on (kept in memory only, for the live dashboard)
+    if (p === '/api/presence') { const me = currentUser(req); if (!me) return sendErr(res, 401, 'Please sign in.'); const b = await readJSON(req); seen(me.uid, b); return send(res, 200, {ok:true}); }
     const ip = req.socket.remoteAddress || '?';
 
     if (p === '/api/login') {
@@ -734,7 +746,7 @@ async function handle(req, res) {
       if (!u || !Core.verifyTotp(u.mfaSecret, b.code, Date.now())) { if (++t.tries >= 5) mfaTickets.delete(b.ticket); return sendErr(res, 401, 'That code is not correct. Use the newest code from your authenticator app.'); }
       mfaTickets.delete(b.ticket); return startSession(req, res, u.id);
     }
-    if (p === '/api/logout') { const t = cookies(req).nb_sid; if (t) store.dropSession(t); return send(res, 200, {ok:true}, {'Set-Cookie':sessionCookie(req, '', 0)}); }
+    if (p === '/api/logout') { const t = cookies(req).nb_sid; if (t) { const u = store.sessionUser(t); if (u) PRESENCE.delete(u); store.dropSession(t); } return send(res, 200, {ok:true}, {'Set-Cookie':sessionCookie(req, '', 0)}); }
     if (p === '/api/forgot') {
       if (throttled(ip)) return sendErr(res, 429, 'Too many requests. Try again later.'); failed(ip);
       const b = await readJSON(req); const q = String(b.login || '').trim().toLowerCase();

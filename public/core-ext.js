@@ -1101,6 +1101,38 @@ SEED_HOOKS.push((S, env) => {
   A('c_hr2', 'u7', -2);
 });
 
-Object.assign(Core, {tick, totp, verifyTotp, itemAnalysis, learnerRows, summarize, dropOff, restartLearner, hrSheetApply, sheetId, hrUploadRows});
+/* Live dashboard (Site administration › Live dashboard): who is on NB Academy right now, where, and what was just completed.
+   presence: [{uid, t (last report), first (start of this stretch), view, cid, mid}] kept in memory by the server (the
+   browser reports every 30 s while the tab is open and visible). Online = reported in the last 2 minutes. */
+const ONLINE_MS = 2 * 60e3;
+function liveNow(S, meId, presence, now) {
+  const h = H(S, meId).freeze(); if (!h.has('site:config')) throw new OpError('Only administrators can see the live dashboard.', 403);
+  const IST = 5.5 * 3600e3, dayStart = Math.floor((now + IST) / 864e5) * 864e5 - IST, hourAgo = now - 3600e3;
+  const course = id => h.course(id), mod = id => S.mods[id];
+  const people = (presence || []).filter(x => now - x.t < ONLINE_MS && h.user(x.uid)).map(x => {
+    const u = h.user(x.uid), m = x.mid && mod(x.mid), cid = m ? m.courseId : x.cid, c = cid && course(cid);
+    const e = c && h.enrolOf(c.id, u.id), learner = !!e && ['student'].includes(e.role);
+    return {uid:u.id, name:personName(u), email:u.email || '', team:u.department || '', admin:!!u.admin, view:x.view || '', cid:c ? c.id : null, course:c ? c.fullname : '',
+      mid:m ? m.id : null, mod:m ? m.name : '', type:m ? m.type : '', learner, progress:learner ? h.progress(c.id, u.id) : null, since:x.first || x.t, seen:x.t};
+  }).sort((a, b) => (b.cid ? 1 : 0) - (a.cid ? 1 : 0) || b.seen - a.seen);
+  // What was finished in the last hour (activities) and today (courses)
+  const done = [], push = (uid, mid, what, t) => { const m = mod(mid); if (!m || !h.user(uid) || t < hourAgo) return; done.push({uid, name:h.fullname(uid), mid, mod:m.name, type:m.type, cid:m.courseId, course:course(m.courseId)?.fullname || '', what, t}); };
+  for (const [k, t] of Object.entries(S.completion || {})) { const i = k.indexOf(':'); push(k.slice(0, i), k.slice(i + 1), 'Completed', Number(t) || 0); }
+  for (const [k, r] of Object.entries(S.resume || {})) if (r && r.completed) { const i = k.indexOf(':'); push(k.slice(0, i), k.slice(i + 1), 'Completed', Number(r.completed) || 0); }
+  for (const a of S.attempts || []) if (a.finished || a.state === 'finished') push(a.userId, a.cmid, 'Finished the quiz', a.finish || a.time || 0);
+  for (const x of S.submissions || []) if (x.status === 'submitted') push(x.userId, x.cmid, 'Submitted', x.time || 0);
+  const finishedCourses = S.enrol.filter(e => e.completedAt && e.completedAt >= dayStart && h.user(e.userId) && course(e.courseId)).map(e => ({uid:e.userId, name:h.fullname(e.userId), cid:e.courseId, course:course(e.courseId).fullname, t:e.completedAt}));
+  for (const f of finishedCourses) if (f.t >= hourAgo) done.push({...f, mid:null, mod:'', type:'course', what:'Completed the course'});
+  done.sort((a, b) => b.t - a.t);
+  // Per course: learners in it now, activities finished in the last hour, courses completed today
+  const byCourse = new Map(), row = (cid, name) => byCourse.get(cid) || byCourse.set(cid, {cid, course:name, now:0, hour:0, today:0}).get(cid);
+  for (const p of people) if (p.cid) row(p.cid, p.course).now++;
+  for (const d of done) if (d.type !== 'course') row(d.cid, d.course).hour++;
+  for (const f of finishedCourses) row(f.cid, f.course).today++;
+  return {now, online:people.length, learning:people.filter(p => p.cid).length, hour:done.filter(d => d.type !== 'course').length, coursesToday:finishedCourses.length,
+    people, done:done.slice(0, 100), courses:[...byCourse.values()].sort((a, b) => b.now - a.now || b.hour - a.hour || b.today - a.today || a.course.localeCompare(b.course))};
+}
+
+Object.assign(Core, {liveNow, tick, totp, verifyTotp, itemAnalysis, learnerRows, summarize, dropOff, restartLearner, hrSheetApply, sheetId, hrUploadRows});
 return Core;
 });

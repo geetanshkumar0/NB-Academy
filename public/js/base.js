@@ -375,6 +375,7 @@ function go(name, p = {}, fromHistory = false) {
   if (ui.autoNext && (typeof currentModId !== 'function' || currentModId() !== ui.autoNext.from)) cancelAutoNext();
   closeModal(); render(); window.scrollTo(0, 0);
   if (!fromHistory) pushNav();
+  if (typeof presence === 'function') { clearTimeout(ui.presT); ui.presT = setTimeout(presence, 2000); } // tell the live dashboard soon after moving to another page
 }
 /* Browser history: each page is a history entry, so the browser's Back button (and the back gesture on phones) moves through NB Academy */
 function navState() { return {nb:1, uid:S?.me || null, view:ui.view, cmid:ui.attempt?.cmid || ui.lesson?.cmid || null}; }

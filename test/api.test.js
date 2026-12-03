@@ -1916,6 +1916,35 @@ test('large files upload in pieces, in parallel and in any order, and are joined
   assert.equal((await call('POST', '/api/upload/start', {name:'huge', size:5e12, piece}, a)).status, 413);
 });
 
+test('Learners no longer see a course Participants list (role and existing sites, once); trainers still do', async () => {
+  const S = getState(); assert.equal(Core.H(S, 'u4').has('course:viewparticipants', 'c1'), false, 'learner');
+  assert.ok(S.enrol.some(e => e.courseId === 'c1' && e.role !== 'student' && Core.H(S, e.userId).has('course:viewparticipants', 'c1')), 'staff still see it');
+  const old = {site:{}, users:[], cohorts:[], rules:[], roles:[{id:'student', caps:{'course:view':true, 'course:viewparticipants':true}}]};
+  assert.ok(Core.tidyData(old).some(x => /Participants list removed/.test(x))); assert.equal(old.roles[0].caps['course:viewparticipants'], undefined);
+  old.roles[0].caps['course:viewparticipants'] = true; Core.tidyData(old); assert.equal(old.roles[0].caps['course:viewparticipants'], true, 'an administrator can give it back');
+  const asha = await login('asha'), st = (await call('GET', '/api/state', null, asha)).json.state;
+  assert.ok(st.enrol.filter(e => e.courseId === 'c1' && e.role === 'student').every(e => e.userId === 'u4'), 'other learners are not sent to a learner');
+});
+
+test('Live dashboard: administrators see who is online, where, and what was just completed; others cannot', async () => {
+  const admin = await login('admin'), asha = await login('asha'), rohan = await login('rohan'), S = getState();
+  const mid = Object.values(S.mods).find(m => m.courseId === 'c1' && m.type === 'page')?.id || Object.values(S.mods).find(m => m.courseId === 'c1').id;
+  assert.equal((await call('POST', '/api/presence', {view:'mod', mid}, asha)).status, 200);
+  assert.equal((await call('POST', '/api/presence', {view:'library', mid:'<script>'}, rohan)).status, 200);
+  S.completion['u4:' + mid] = Date.now() - 60e3;
+  assert.equal((await call('GET', '/api/live-now', null, asha)).status, 403, 'learners cannot see it');
+  const L = (await call('GET', '/api/live-now', null, admin)).json.live;
+  const a = L.people.find(p => p.uid === 'u4'), rid = S.users.find(u => u.username === 'rohan').id, m = L.people.find(p => p.uid === rid);
+  assert.equal(a.mid, mid); assert.equal(a.cid, 'c1'); assert.equal(a.course, S.courses.find(c => c.id === 'c1').fullname); assert.equal(typeof a.progress, 'number');
+  assert.equal(m.cid, null); assert.equal(m.view, 'library'); assert.ok(L.online >= 2); assert.ok(L.learning >= 1);
+  assert.ok(L.done.some(d => d.uid === 'u4' && d.mid === mid && d.what === 'Completed'));
+  const row = L.courses.find(c => c.cid === 'c1'); assert.ok(row.now >= 1 && row.hour >= 1);
+  assert.equal(L.people[0].cid !== null, true, 'people in a course first');
+  await call('POST', '/api/logout', {}, rohan); assert.ok(!(await call('GET', '/api/live-now', null, admin)).json.live.people.some(p => p.uid === rid), 'signing out leaves the list');
+  delete S.completion['u4:' + mid];
+  const ui = fs.readFileSync(path.join(__dirname, '../public/js/views-admin.js'), 'utf8'); assert.match(ui, /\['live', 'Live dashboard', 'site:config'\]/); assert.match(ui, /ui\.liveTimer = setTimeout\(liveLoad, 10e3\)/);
+});
+
 test('accounts listed for removal are deleted at start-up, but never a built-in administrator', async () => {
   const S0 = getState(); const admin = S0.users.find(u => u.username === 'admin'), dev = S0.users.find(u => u.username === 'dev');
   const devEnrolments = S0.enrol.filter(e => e.userId === dev.id).length; assert.ok(devEnrolments > 0);
@@ -1982,3 +2011,4 @@ test('Learner dashboard: badges sit in a shelf at the top (earned, then still to
   assert.match(js, /if \(!earned\.length && !toEarn\.length\) return ''/, 'no shelf when there are no badges at all');
   assert.match(css, /\.badgeband \.bm\.lock \.medal\{filter:grayscale\(1\)/);
 });
+

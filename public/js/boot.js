@@ -18,6 +18,12 @@ Object.assign(A, {reloadApp: () => location.reload(), hideUpdate: () => { const 
 window.addEventListener('beforeunload', e => { if (ui.uploading) { e.preventDefault(); e.returnValue = ''; } });
 /* Time spent learning: counted while the learner is active in a course page */
 ['mousemove', 'keydown', 'scroll', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { ui.lastActive = Date.now(); }, {passive:true}));
+/* Presence for the administrators' live dashboard: which page, course and activity this person is on (every 30 s while the tab is visible) */
+function presence() {
+  if (!S || !B.server || document.hidden) return;
+  const mid = typeof currentModId === 'function' ? currentModId() : null, cid = mid ? null : ui.ctxCourse && ['course', 'participants', 'grades', 'badges', 'chats', 'mod', 'attempt', 'lessonplay', 'review', 'discussion', 'submit', 'liveroom'].includes(ui.view.name) ? ui.ctxCourse : null;
+  B.req('POST', '/api/presence', {view:ui.view.name, cid, mid}).catch(() => {});
+}
 function heartbeat() {
   if (!S || document.hidden) return; const cid = ui.ctxCourse; const vid = document.getElementById('vplayer');
   const watching = (vid && !vid.paused) || !!document.getElementById('liveframe'); // in a video or a live session
@@ -43,6 +49,8 @@ function heartbeat() {
   }
   render(); replaceNav();
   setInterval(heartbeat, 60e3);
+  setInterval(presence, 30e3); setTimeout(presence, 1500);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) presence(); });
   if (B.server) { setInterval(refresh, 45e3); setInterval(checkVersion, 120e3); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); }); }
   else setInterval(async () => { if (!S) return; const st = await B.init(); if (st && JSON.stringify(st.notifications.length) !== JSON.stringify(S.notifications.length)) { setState(st); if (!document.activeElement || !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) render(); } }, 60e3);
 })();
