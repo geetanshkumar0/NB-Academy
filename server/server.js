@@ -611,6 +611,8 @@ async function handle(req, res) {
       res.writeHead(200, {...SEC_HEADERS, ...headers, 'Content-Length':total}); return fs.createReadStream(fp).pipe(res);
     }
     if (req.method === 'GET' && p === '/api/state') { const me = currentUser(req); if (!me) return send(res, 200, {state:null}); return send(res, 200, {state:viewFor(me.uid), server:true}); }
+    // Help center: just the conversations, polled every few seconds while the chat is open (not the whole page data)
+    if (req.method === 'GET' && p === '/api/support') { const me = currentUser(req); if (!me) return sendErr(res, 401, 'Please sign in.'); return send(res, 200, {support:Core.supportView(S, Core.H(S, me.uid).freeze())}, {'Cache-Control':'no-store'}); }
     if (req.method === 'GET' && p === '/api/token') { const t = Core._.useToken(S, env, url.searchParams.get('t'), false); const u = t && S.users.find(x => x.id === t.userId); return send(res, 200, u ? {valid:true, name:u.firstname, username:u.username, kind:t.kind} : {valid:false}); }
     if (req.method === 'GET' && p.startsWith('/api/backup/')) {
       const me = currentUser(req); if (!me) return sendErr(res, 401, 'Please log in.');
@@ -682,7 +684,7 @@ async function handle(req, res) {
       if (b.op === 'deleteUser' || (b.op === 'suspendUser' && b.payload?.on)) store.dropUserSessions(b.payload.id);
       if (['setOwnPassword', 'updateProfile'].includes(b.op) && b.payload?.password) { /* keep this session, end others */ }
       if (S.outbox.some(m => m.status === 'queued')) setImmediate(deliverMail);
-      if (['heartbeat', 'touch', 'saveProgress', 'docTime'].includes(b.op)) return send(res, 200, {result}); // frequent, answer only (no page data)
+      if (['heartbeat', 'touch', 'saveProgress', 'docTime', 'supportSend', 'supportRead', 'supportStatus'].includes(b.op)) return send(res, 200, {result}); // frequent, answer only (no page data)
       return send(res, 200, {result, state:viewFor(me.uid)});
     }
     if (p === '/api/admin/storage' || p === '/api/admin/storage/clean') {

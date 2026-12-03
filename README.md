@@ -39,7 +39,7 @@ Other commands:
 
 ```bash
 node server/server.js --reset --demo   # wipe the database and load fresh demo data (local testing only)
-node --test test/api.test.js           # run the API test suite (101 tests, including fake SMTP, LDAP and OIDC servers)
+node --test test/api.test.js           # run the API test suite (102 tests, including fake SMTP, LDAP and OIDC servers)
 node tools/build-preview.js            # build dist/preview.html (browser-only demo edition)
 ```
 
@@ -348,6 +348,10 @@ A new site has no `admin` account; the accounts in `admins` are its administrato
 ## Inactive accounts
 
 Administrators (and only they) can **Mark as inactive** on Site administration › Users, and **Mark as active** again; the list can be filtered to Active or Inactive. An inactive person cannot sign in (an open session ends), gets no emails or reminders, and cannot be enrolled in or assigned new training. Their enrolments, progress, grades, certificates and place in reports all stay, and they show with an **Inactive** label. Stored as `user.suspended` (op `suspendUser`).
+
+## Help center
+
+A round button with a headset at the bottom right of every page opens a live chat with the administrators, for technical difficulties. Each person has one ongoing conversation; their messages note the page they were on. Administrators get a notification when someone writes, see every conversation (unread first), reply, and mark conversations resolved; writing again reopens one. The chat checks for new messages every few seconds while it is open.
 
 ## HR courses (beta)
 

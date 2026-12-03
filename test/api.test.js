@@ -1793,6 +1793,36 @@ test('emails go out in batches over one sign-in; "try later" (454) pauses sendin
   } finally { parked.forEach(m => { m.status = 'queued'; }); Object.assign(S.site.email, saved); mailPause(0, true); S.outbox.splice(0, S.outbox.length, ...S.outbox.filter(m => !ids.includes(m.id))); }
 });
 
+test('Help center: a learner chats with the administrators; each sees only what they should', async () => {
+  const learner = await login('asha'), other = await login('rohan'), a = await login('admin');
+  const notes = uid => getState().notifications.filter(n => n.userId === uid && n.go === 'helpcenter');
+  const admins = getState().users.filter(u => !u.suspended && Core.H(getState(), u.id).isAdmin()), admin1 = admins[0];
+  const asha = getState().users.find(u => u.username === 'asha');
+  assert.equal((await op(learner, 'supportSend', {text:'  '})).status, 400);
+  let r = await op(learner, 'supportSend', {text:'The handbook does not open on my phone', page:'Google Sheets - Handbook (Google Sheets - Basics)'});
+  assert.equal(r.status, 200, r.text); assert.ok(r.json.result.tid); assert.equal(r.json.state, undefined, 'answer only, no page data');
+  const tid = r.json.result.tid, n1 = notes(admin1.id).length; assert.ok(n1 >= 1, 'administrators are told');
+  await op(learner, 'supportSend', {text:'It keeps loading'}); assert.equal(notes(admin1.id).length, n1, 'one notification until they read it');
+  // the learner sees their conversation only; another person sees nothing of it
+  let sv = (await call('GET', '/api/support', null, learner)).json.support; assert.equal(sv.agent, false); assert.equal(sv.threads.length, 1); assert.equal(sv.msgs.length, 2); assert.equal(sv.msgs[0].page, 'Google Sheets - Handbook (Google Sheets - Basics)');
+  assert.ok(!sv.people.some(p => p.email), 'no email addresses for learners');
+  await op(other, 'supportSend', {text:'Mine', tid}); const ov = (await call('GET', '/api/support', null, other)).json.support;
+  assert.ok(ov.threads.every(t => t.userId !== asha.id) && !ov.msgs.some(m => m.tid === tid), 'a reply with someone else\'s conversation id goes to their own conversation');
+  // administrators see every conversation, reply, and the learner is told once
+  const av = (await call('GET', '/api/support', null, a)).json.support; assert.equal(av.agent, true); assert.ok(av.threads.length >= 2); assert.ok(av.unread >= 2);
+  assert.ok(av.people.find(p => p.id === asha.id).email);
+  r = await op(a, 'supportSend', {text:'Please try again now', tid}); assert.equal(r.status, 200, r.text);
+  assert.equal(notes(asha.id).length, 1); await op(a, 'supportSend', {text:'And reload', tid}); assert.equal(notes(asha.id).length, 1);
+  sv = (await call('GET', '/api/support', null, learner)).json.support; assert.equal(sv.unread, 1); assert.ok(sv.people.find(p => p.agent));
+  await op(learner, 'supportRead', {tid}); sv = (await call('GET', '/api/support', null, learner)).json.support; assert.equal(sv.unread, 0); assert.ok(notes(asha.id).every(n => n.read));
+  // only administrators resolve; writing again reopens it and tells them again
+  assert.equal((await op(learner, 'supportStatus', {tid, status:'resolved'})).status, 403);
+  await op(a, 'supportStatus', {tid, status:'resolved'}); assert.equal(getState().supportThreads.find(t => t.id === tid).status, 'resolved');
+  await op(a, 'supportRead', {tid}); const before = notes(admin1.id).length;
+  await op(learner, 'supportSend', {text:'Back again'}); assert.equal(getState().supportThreads.find(t => t.id === tid).status, 'open'); assert.ok(notes(admin1.id).length > before);
+  assert.equal((await op(learner, 'supportSend', {text:'x'.repeat(2001)})).status, 400);
+});
+
 test('large files upload in pieces, in parallel and in any order, and are joined on the server', async () => {
   const a = await login('admin'), piece = 256 * 1024;
   const data = Buffer.alloc(piece * 2 + 1234); for (let i = 0; i < data.length; i++) data[i] = (i * 31 + 7) & 255;

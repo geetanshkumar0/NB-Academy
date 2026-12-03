@@ -336,6 +336,55 @@ op('hrSheetSettings', (S, h, p, env) => {
   audit(S, env, h.meId, 'HR Google Sheet set up', id, `${tab ? `tab ${tab}, ` : ''}${S.site.hrSheet.on ? 'on' : 'off'}${restart ? (p.existing ? ', rows already there are assigned too' : ', rows already there are only recorded') : ''}`);
   return {sheetId:id};
 });
+/* ---------- Help center: live chat between a person and the administrators (technical difficulties) ----------
+   One conversation per person (S.supportThreads), messages in S.supportMsgs. Administrators see every conversation and can
+   reply or mark it resolved; anyone else sees only their own. A notification goes out for the first unread message only. */
+const SUPPORT_MAX = 2000;
+const supportLists = S => { S.supportThreads ||= []; S.supportMsgs ||= []; };
+function supportView(S, h) {
+  supportLists(S); const me = h.meId, agent = h.isAdmin();
+  const threads = S.supportThreads.filter(t => agent || t.userId === me).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  const ids = new Set(threads.map(t => t.id)), byT = new Map();
+  for (const m of S.supportMsgs) if (ids.has(m.tid)) (byT.get(m.tid) || byT.set(m.tid, []).get(m.tid)).push(m);
+  const msgs = [...byT.values()].flatMap(l => l.slice(-300));      // the latest 300 of each conversation
+  const people = [...new Set([...threads.map(t => t.userId), ...msgs.map(m => m.from)])].map(id => { const u = h.user(id); return u && {id, name:personName(u), ...(agent ? {email:u.email, team:u.department || '', agent:H(S, id).isAdmin()} : {agent:H(S, id).isAdmin()})}; }).filter(Boolean);
+  const unread = agent ? threads.filter(t => (t.lastUser || 0) > (t.readAgent || 0)).length : threads.reduce((n, t) => n + ((t.lastAgent || 0) > (t.readUser || 0) ? 1 : 0), 0);
+  return clone({agent, me, threads, msgs, people, unread});
+}
+VIEW_HOOKS.push((S, h, V) => { V.support = supportView(S, h); });
+op('supportSend', (S, h, p, env) => {
+  supportLists(S); const text = String(p.text || '').trim(); need(text, 'Write a message first.', 400); need(text.length <= SUPPORT_MAX, `Messages can be up to ${SUPPORT_MAX} characters.`, 400);
+  const now = env.now(), me = h.meId, agent = h.isAdmin() && p.tid;
+  let t;
+  if (agent) { t = S.supportThreads.find(x => x.id === p.tid); need(t, 'Conversation not found.', 404); }
+  else {
+    t = S.supportThreads.find(x => x.userId === me);
+    if (!t) { t = {id:env.uid('st'), userId:me, status:'open', created:now, updated:now}; S.supportThreads.push(t); }
+  }
+  const firstUnread = agent ? !((t.lastAgent || 0) > (t.readUser || 0)) : !((t.lastUser || 0) > (t.readAgent || 0));
+  S.supportMsgs.push({id:env.uid('sm'), tid:t.id, from:me, text, time:now, ...(p.page && !agent ? {page:str(p.page, 200)} : {})});
+  if (S.supportMsgs.length > 20000) S.supportMsgs.splice(0, S.supportMsgs.length - 20000);
+  t.updated = now;
+  if (agent) { t.lastAgent = now; t.readAgent = now; if (firstUnread) notify(S, env, t.userId, 'Help center: you have a reply', text.slice(0, 160), 'helpcenter', t.id); }
+  else {
+    const wasResolved = t.status === 'resolved'; t.status = 'open'; t.lastUser = now; t.readUser = now;
+    if (firstUnread || wasResolved) for (const u of S.users) if (!u.suspended && u.id !== me && H(S, u.id).isAdmin()) notify(S, env, u.id, `Help center: ${h.fullname(me)} needs help`, text.slice(0, 160), 'helpcenter', t.id);
+  }
+  return {tid:t.id};
+});
+op('supportRead', (S, h, p, env) => {
+  supportLists(S); const t = S.supportThreads.find(x => x.id === p.tid); need(t, 'Conversation not found.', 404);
+  if (t.userId === h.meId) t.readUser = env.now(); else { need(h.isAdmin(), 'Not allowed.'); t.readAgent = env.now(); }
+  for (const n of S.notifications) if (n.userId === h.meId && n.go === 'helpcenter' && n.gid === t.id) n.read = true;
+  return {};
+});
+op('supportStatus', (S, h, p, env) => {
+  supportLists(S); need(h.isAdmin(), 'Only administrators can resolve help requests.'); const t = S.supportThreads.find(x => x.id === p.tid); need(t, 'Conversation not found.', 404);
+  t.status = p.status === 'open' ? 'open' : 'resolved'; t.updated = env.now();
+  S.supportMsgs.push({id:env.uid('sm'), tid:t.id, from:h.meId, text:t.status === 'resolved' ? 'Marked as resolved' : 'Reopened', time:env.now(), system:true});
+  return {status:t.status};
+});
+Core.supportView = supportView;
 /* Scheduler part: reminders, missed deadlines, end of access for temporary accounts */
 function hrTick(S, env) {
   const now = env.now(); let n = 0;

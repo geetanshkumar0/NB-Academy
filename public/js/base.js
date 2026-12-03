@@ -415,6 +415,7 @@ function onboardingStep() {
   return null;
 }
 function render() {
+  queueMicrotask(() => { if (typeof syncHelp === 'function') syncHelp(); });   // the Help center button, on every page once signed in
   if (!S) { app.innerHTML = viewLogin(); return; }
   if (h) h.freeze();
   const step = onboardingStep();

@@ -709,3 +709,81 @@ Object.assign(F, {
   },
 
 });
+
+/* ---------- Help center: a button at the bottom of every page, live chat with the administrators ----------
+   Learners (and everyone else) chat with the administrators in one conversation; administrators see every conversation.
+   The panel lives outside #app, so page redraws never close it. While it is open it checks for new messages every 4 s
+   (GET /api/support, just the conversations); closed, every 30 s for the unread badge. */
+const HELP_ICON = `<svg viewBox="0 0 64 64" width="34" height="34" aria-hidden="true"><circle cx="32" cy="27" r="11" fill="#fff"/><path d="M14 58c1-11 8.5-17 18-17s17 6 18 17z" fill="#fff"/>
+  <path d="M17 28a15 15 0 0 1 30 0" fill="none" stroke="#111" stroke-width="4" stroke-linecap="round"/><rect x="12" y="25" width="7" height="12" rx="3.5" fill="#111"/><rect x="45" y="25" width="7" height="12" rx="3.5" fill="#111"/>
+  <path d="M48.5 36c0 6-5 9-11 9" fill="none" stroke="#111" stroke-width="3" stroke-linecap="round"/><rect x="33" y="42" width="7" height="5" rx="2.5" fill="#111"/></svg>`;
+const help = {open:false, data:null, tid:null, poll:null, slow:null, sending:false};
+async function loadSupport() {
+  try { help.data = B.server ? (await B.req('GET', '/api/support')).support : C.supportView(S, h); } catch (e) { return; }
+  const badge = document.querySelector('#helpbtn .hb-badge'); if (badge) { const n = help.data?.unread || 0; badge.textContent = n > 9 ? '9+' : n; badge.hidden = !n; }
+  if (help.open) drawHelp();
+}
+function syncHelp() {
+  const show = !!S && !(typeof onboardingStep === 'function' && onboardingStep()) && ui.view.name !== 'liveroom' && !document.querySelector('.player.immersive');
+  let btn = document.getElementById('helpbtn');
+  if (!show) { if (btn) btn.hidden = true; if (help.open && !S) closeHelp(); return; }
+  if (!btn) { btn = document.createElement('button'); btn.id = 'helpbtn'; btn.type = 'button'; btn.setAttribute('aria-label', 'Help center: chat with the administrators'); btn.title = 'Help center'; btn.dataset.act = 'helpToggle';
+    btn.innerHTML = HELP_ICON + '<span class="hb-badge" hidden></span>'; document.body.appendChild(btn);
+    loadSupport(); help.slow = setInterval(() => { if (!document.hidden && S && !help.open) loadSupport(); }, 30e3); }
+  btn.hidden = false;
+}
+const helpWho = id => help.data?.people.find(p => p.id === id);
+const helpTime = t => { const d = new Date(t), now = new Date(); return d.toDateString() === now.toDateString() ? fmtTime(t) : `${d.getDate()} ${d.toLocaleString('en', {month:'short'})}, ${fmtTime(t)}`; };
+function helpPageLabel() { const v = ui.view, id = v.p?.id; const m = id && S.mods?.[id], c = id && h.course(id);
+  return m ? `${m.name} (${h.course(m.courseId)?.fullname || ''})` : c ? c.fullname : ({dashboard:'Dashboard', mylearning:'My learning', messages:'Messages'}[v.name] || v.name); }
+function helpThreadHTML(t, full) {
+  const d = help.data, msgs = d.msgs.filter(m => m.tid === t?.id), mine = id => id === d.me;
+  const intro = `<div class="hp-intro">${HELP_ICON.replace('#fff', 'var(--brand)').replace('#fff', 'var(--brand)')}<p><b>Facing a technical problem?</b><br>Tell us what happened and on which page. An administrator will reply here${d.agent ? '' : ', and you get a notification'}.</p></div>`;
+  return `<div class="hp-msgs" id="hpmsgs">${!d.agent && !msgs.length ? intro : ''}${msgs.map(m => m.system ? `<div class="hp-sys">${esc(m.text)} · ${esc(helpWho(m.from)?.name || '')} · ${helpTime(m.time)}</div>`
+      : `<div class="hp-msg ${mine(m.from) ? 'me' : ''}"><div class="hp-bub">${esc(m.text).replace(/\n/g, '<br>')}</div><div class="hp-meta">${mine(m.from) ? 'You' : esc(helpWho(m.from)?.agent ? (d.agent ? helpWho(m.from).name : `${helpWho(m.from).name} · Support`) : helpWho(m.from)?.name || '')} · ${helpTime(m.time)}${m.page ? ` · on ${esc(m.page)}` : ''}</div></div>`).join('')}</div>
+    <form class="hp-form" data-form="helpSend" autocomplete="off"><textarea id="hptext" name="text" rows="2" maxlength="2000" placeholder="${d.agent ? 'Reply…' : 'Describe the problem…'}" aria-label="Message"></textarea><button class="btn primary" type="submit" aria-label="Send">Send</button></form>`;
+}
+function helpBody() {
+  const d = help.data; if (!d) return '<p class="muted" style="padding:16px">Loading…</p>';
+  if (!d.agent) return helpThreadHTML(d.threads[0], false);
+  const t = help.tid && d.threads.find(x => x.id === help.tid);
+  if (!t) return `<div class="hp-list">${d.threads.length ? d.threads.map(x => { const p = helpWho(x.userId), last = [...d.msgs].reverse().find(m => m.tid === x.id && !m.system), un = (x.lastUser || 0) > (x.readAgent || 0);
+      return `<button class="hp-row ${un ? 'unread' : ''}" data-act="helpPick" data-id="${x.id}"><span class="hp-row-top"><b>${esc(p?.name || 'Someone')}</b>${x.status === 'resolved' ? '<span class="chip">Resolved</span>' : un ? '<span class="chip bad">New</span>' : ''}<span class="muted small">${last ? helpTime(last.time) : ''}</span></span><span class="muted small hp-snip">${esc(last ? (last.from === d.me ? 'You: ' : '') + last.text : '')}</span></button>`; }).join('') : '<p class="muted" style="padding:16px">No help requests yet. When someone writes, it appears here and you get a notification.</p>'}</div>`;
+  const p = helpWho(t.userId);
+  return `<div class="hp-sub"><button class="link" data-act="helpBack">← All requests</button><span class="small"><b>${esc(p?.name || '')}</b>${p?.email ? ` · ${esc(p.email)}` : ''}${p?.team ? ` · ${esc(p.team)}` : ''}</span>
+    <button class="btn sm ${t.status === 'resolved' ? '' : 'primary'}" data-act="helpStatus" data-id="${t.id}" data-s="${t.status === 'resolved' ? 'open' : 'resolved'}">${t.status === 'resolved' ? 'Reopen' : 'Mark resolved'}</button></div>${helpThreadHTML(t, false)}`;
+}
+function drawHelp() {
+  let el = document.getElementById('helppanel');
+  if (!el) { el = document.createElement('section'); el.id = 'helppanel'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Help center'); document.body.appendChild(el); }
+  const ta = document.getElementById('hptext'), draft = ta ? ta.value : '', focused = document.activeElement === ta, box = document.getElementById('hpmsgs'), atEnd = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  el.innerHTML = `<header class="hp-head"><span class="hp-title">${HELP_ICON}<span><b>Help center</b><br><span class="small">${help.data?.agent ? 'Requests from learners and staff' : 'Chat with the administrators'}</span></span></span><button class="xbtn" data-act="helpToggle" aria-label="Close">×</button></header><div class="hp-body">${helpBody()}</div>`;
+  const nta = document.getElementById('hptext'); if (nta) { nta.value = draft; if (focused) nta.focus(); }
+  const nb = document.getElementById('hpmsgs'); if (nb && atEnd) nb.scrollTop = nb.scrollHeight;
+  // mark as read what is on screen
+  const d = help.data, t = d && (d.agent ? d.threads.find(x => x.id === help.tid) : d.threads[0]);
+  if (t && (d.agent ? (t.lastUser || 0) > (t.readAgent || 0) : (t.lastAgent || 0) > (t.readUser || 0))) { (d.agent ? t.readAgent = Date.now() : t.readUser = Date.now()); helpOp('supportRead', {tid:t.id}).then(loadSupport); }
+}
+async function helpOp(name, payload) { if (B.server) return (await B.op(name, payload)).result; const r = await act(name, payload, null, {silent:true}); if (r === FAIL) throw new Error('failed'); return r; }
+function closeHelp() { help.open = false; clearInterval(help.poll); help.poll = null; document.getElementById('helppanel')?.remove(); }
+Object.assign(A, {
+  helpToggle: () => { if (help.open) return closeHelp(); help.open = true; drawHelp(); loadSupport(); help.poll = setInterval(() => { if (!document.hidden) loadSupport(); }, 4000); setTimeout(() => document.getElementById('hptext')?.focus(), 50); },
+  helpPick: d => { help.tid = d.id; drawHelp(); document.getElementById('hptext')?.focus(); },
+  helpBack: () => { help.tid = null; drawHelp(); },
+  helpStatus: async d => { try { await helpOp('supportStatus', {tid:d.id, status:d.s}); await loadSupport(); } catch (e) { toast(e.message, true); } },
+});
+Object.assign(F, {
+  helpSend: async (d, f) => {
+    const text = String(d.text || '').trim(); if (!text || help.sending) return; help.sending = true;
+    const tid = help.data?.agent ? help.tid : undefined, page = help.data?.agent ? undefined : helpPageLabel();
+    // shown at once, confirmed by the next load
+    if (help.data) { const t = tid || help.data.threads[0]?.id || 'new'; help.data.msgs.push({id:'tmp' + Date.now(), tid:t, from:help.data.me, text, time:Date.now(), page}); if (!help.data.threads.length) help.data.threads.push({id:'new', userId:help.data.me}); }
+    const ta = document.getElementById('hptext'); if (ta) ta.value = ''; drawHelp();
+    try { await helpOp('supportSend', {text, tid, page}); } catch (e) { toast(e.message, true); if (ta) ta.value = text; }
+    help.sending = false; await loadSupport(); document.getElementById('hptext')?.focus();
+  },
+});
+// Enter sends, Shift+Enter starts a new line
+document.addEventListener('keydown', e => { if (e.target.id === 'hptext' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (e.target.form) submitForm(e.target.form); } });
+// From a Help center notification: the dashboard with the chat open on that conversation
+VIEWS.helpcenter = p => { if (p.id) help.tid = p.id; queueMicrotask(() => { if (!help.open) A.helpToggle(); else loadSupport(); }); return VIEWS.dashboard({}); };
