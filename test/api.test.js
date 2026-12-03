@@ -1465,6 +1465,7 @@ test('one full name per person: forms and uploads take a full name, and stored f
   assert.deepEqual(tcols.slice(0, 8), ['username', 'fullname', 'email', 'team', 'password', 'course1', 'role1', 'group1']);
   assert.match(xsrc, /dv\(rng\('team'\)/); assert.match(xsrc, /dv\(rng\('course' \+ k\)/); assert.match(xsrc, /dv\(rng\('role' \+ k\)/);
   assert.doesNotMatch(xsrc, /\[\['E', 'H', 'K'\]/, 'no fixed column letters');
+  assert.match(ui('views-workspaces.js'), /<tfoot><tr class="total"><th scope="row">Total<\/th>[\s\S]*?\(C\.summarize\(rows\)\)/, 'the Analytics summary table ends with a Total row over all its rows');
 });
 
 test('HR courses: HRBP assigns by name and email, 7 days, reminders, certificate, temporary access ends, kept apart from everything else', async () => {
