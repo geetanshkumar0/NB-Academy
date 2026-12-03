@@ -392,6 +392,13 @@ html,body{height:100%}
 .bcard.locked .medal{filter:grayscale(1);opacity:.45}
 .medal{width:84px;height:96px}
 .bstrip{display:flex;flex-wrap:wrap;gap:12px}
+.badgeband{display:flex;align-items:center;gap:24px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 20px;margin-bottom:16px}
+.badgeband .lead{display:flex;flex-direction:column;align-items:flex-start;min-width:120px}.badgeband .lead b{font-size:1.6rem;line-height:1.1}
+.badgeband .shelf{display:flex;align-items:flex-start;gap:14px;flex:1;min-width:0;overflow-x:auto;padding-bottom:2px}
+.badgeband .bm{display:flex;flex-direction:column;align-items:center;gap:4px;width:86px;flex:none;text-align:center;font:inherit;font-size:.78rem;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.badgeband .bm:hover span{text-decoration:underline}.badgeband .medal{width:46px;height:53px}
+.badgeband .bm.lock{color:var(--muted)}.badgeband .bm.lock .medal{filter:grayscale(1);opacity:.35}.badgeband .hint{align-self:center}
+@media (max-width:640px){.badgeband{flex-direction:column;align-items:stretch;gap:10px}.badgeband .lead{flex-direction:row;align-items:baseline;gap:8px}}
 .bstrip .bmini{display:flex;flex-direction:column;align-items:center;gap:4px;width:96px;text-align:center;font-size:.8rem}
 .bstrip .medal{width:54px;height:62px}
 

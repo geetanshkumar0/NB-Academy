@@ -128,6 +128,7 @@ VIEWS.dashboard = () => {
   const expiring = S.certIssued.filter(c => c.userId === S.me && c.expires && !c.archived && c.expires - now() < 60 * D);
   const earned = S.badgeIssued.filter(i => i.userId === S.me).map(i => S.badges.find(b => b.id === i.badgeId)).filter(Boolean);
   return `${phead([['Dashboard']], `Welcome back, ${u.firstname}`)}
+  ${badgeShelf(earned)}
   <div class="stats" style="margin-bottom:20px">${tiles.map(([k, l, tab]) => `<button class="stat statbtn st-${k}" data-go="mycourses" data-tab="${tab}"><b>${cnt(k)}</b><span class="muted small">${l}</span></button>`).join('')}</div>
   <div class="dash"><div class="stack" style="gap:20px">
     ${resume ? `<section class="card row" style="justify-content:space-between"><div class="row">${icon(resume.m.type)}<div><div class="eyebrow">Resume where you left off</div><b>${esc(resume.m.name)}</b><div class="muted small">${esc(resume.c.fullname)} · ${h.progress(resume.c.id, S.me)}% complete</div></div></div><button class="btn primary" data-go="mod" data-id="${resume.m.id}">Resume</button></section>` : ''}
@@ -141,9 +142,17 @@ VIEWS.dashboard = () => {
     ${expiring.length ? `<section class="block"><header><h3>Certificates expiring</h3></header><div class="bb stack" style="gap:8px">${expiring.map(c => `<div><b class="small">${esc(h.course(S.mods[c.cmid]?.courseId)?.fullname || '')}</b><div class="muted small">Expires ${fmtDateOnly(c.expires)}</div></div>`).join('')}</div></section>` : ''}
     <section class="block"><header><h3>Upcoming events</h3><button class="link small" data-go="calendar">Full calendar</button></header>
       <div class="bb stack" style="gap:12px">${ev.filter(e => e.due >= now() && !e.course).slice(0, 5).map(e => `<div class="row" style="flex-wrap:nowrap;align-items:flex-start">${icon(e.sess ? 'live' : e.m.type, 'sm')}<div style="min-width:0"><button class="link" data-go="${e.sess ? 'session' : 'mod'}" data-id="${(e.sess || e.m).id}">${esc((e.sess || e.m).name)}</button><div class="muted small">${fmtDate(e.due)}</div></div></div>`).join('') || '<p class="muted small">No upcoming events.</p>'}</div></section>
-    ${earned.length ? `<section class="block"><header><h3>My latest badges</h3><button class="link small" data-go="mybadges">All badges</button></header><div class="bb bstrip">${earned.slice(-3).reverse().map(b => `<div class="bmini">${medal(b)}<span>${esc(b.name)}</span></div>`).join('')}</div></section>` : ''}
   </aside></div>`;
 };
+/* Badge shelf at the top of the learner dashboard: every earned badge, then the ones still to earn in their courses (greyed) */
+function badgeShelf(earned) {
+  const mine = new Set(S.enrol.filter(e => e.userId === S.me).map(e => e.courseId));
+  const toEarn = S.badges.filter(b => !earned.includes(b) && (!b.courseId || mine.has(b.courseId))).slice(0, 8);
+  if (!earned.length && !toEarn.length) return '';
+  const one = (b, lock) => `<button class="bm${lock ? ' lock' : ''}" data-go="mybadges" title="${esc(b.name + (b.description ? ' · ' + b.description : '') + (lock ? ' (not earned yet)' : ''))}">${medal(b)}<span>${esc(b.name)}</span></button>`;
+  return `<section class="badgeband" aria-label="My badges"><div class="lead"><b class="num">${earned.length}</b><span class="muted small">badge${earned.length === 1 ? '' : 's'} earned</span><button class="link small" data-go="mybadges">View all</button></div>
+    <div class="shelf">${[...earned].reverse().map(b => one(b)).join('')}${toEarn.map(b => one(b, true)).join('')}${!earned.length ? '<span class="muted small hint">Finish activities in your courses to earn your first badge.</span>' : ''}</div></section>`;
+}
 function pathCard(p) {
   const cs = p.courses.map(id => h.course(id)).filter(Boolean); const done = cs.filter(c => h.status(c.id) === 'completed').length;
   return `<div class="card stack" style="gap:10px"><div class="spread"><div><b>${esc(p.name)}</b><div class="muted small">${esc(p.description)}</div></div><span class="chip ${done === cs.length ? 'ok' : 'brand'}">${done} of ${cs.length} courses</span></div>

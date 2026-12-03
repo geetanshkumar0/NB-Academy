@@ -1972,3 +1972,13 @@ test('the browser tab icon is the red NoBroker mark, in the page and at /favicon
   }
   assert.match(BA.wordmark.src, /^data:image\/png;base64,/); assert.equal(BA.icon.w, 128);
 });
+
+test('Learner dashboard: badges sit in a shelf at the top (earned, then still to earn in their courses), not at the bottom of the side column', () => {
+  const read = f => fs.readFileSync(path.join(__dirname, '../public', f), 'utf8'), js = read('js/views-main.js'), css = read('app.html');
+  const dash = js.slice(js.indexOf('VIEWS.dashboard'), js.indexOf('function pathCard'));
+  assert.ok(dash.indexOf('${badgeShelf(earned)}') > -1 && dash.indexOf('${badgeShelf(earned)}') < dash.indexOf('<div class="stats"'), 'shelf comes before the tiles');
+  assert.doesNotMatch(js, /My latest badges/);
+  assert.match(js, /function badgeShelf\(earned\)[\s\S]*?!earned\.includes\(b\) && \(!b\.courseId \|\| mine\.has\(b\.courseId\)\)[\s\S]*?bm\$\{lock \? ' lock' : ''\}/);
+  assert.match(js, /if \(!earned\.length && !toEarn\.length\) return ''/, 'no shelf when there are no badges at all');
+  assert.match(css, /\.badgeband \.bm\.lock \.medal\{filter:grayscale\(1\)/);
+});
