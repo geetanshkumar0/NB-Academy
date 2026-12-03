@@ -70,6 +70,7 @@ class Store {
     consider('site', 'site', S.site);
     for (const k of Core.ARRAYS) S[k].forEach(row => { if (row._o == null) row._o = ++this.seq; consider(k, String(row.id), row); });
     for (const k of Core.MAPS) for (const [id, v] of Object.entries(S[k])) consider(k, id, v);
+    this.mapLens = Object.fromEntries(Core.MAPS.map(k => [k, Object.keys(S[k]).length]));
     const dels = [...this.cache.keys()].filter(k => !seen.has(k));
     if (!writes.length && !dels.length) return 0;
     this.db.exec('BEGIN');
@@ -79,6 +80,34 @@ class Store {
       this.db.exec('COMMIT');
     } catch (e) { this.db.exec('ROLLBACK'); throw e; }
     return writes.length + dels.length;
+  }
+  /* Quick save after a progress report (video position, document time, SCORM data, time spent, course opened).
+     These change only the person's own records and add new rows (log lines, notifications, badges, emails).
+     A full save turns every row of the site into text to find what changed: on a large site that took about
+     a third of a second, and with many learners watching videos (a report every few seconds each) the server
+     had no time left to send the videos themselves. So only those rows are checked here; the server runs a
+     full save shortly afterwards, which catches anything else (and deletions). */
+  saveFor(S, uid) {
+    const writes = [], own = uid + ':';
+    const consider = (coll, id, obj) => { const key = coll + '\u0000' + id, json = JSON.stringify(obj); if (this.cache.get(key) !== json) writes.push([coll, id, json, key]); };
+    consider('site', 'site', S.site);
+    for (const k of Core.ARRAYS) for (const row of S[k]) {
+      if (row._o == null) { row._o = ++this.seq; consider(k, String(row.id), row); }
+      else if (row.userId === uid || row.id === uid || row.uid === uid) consider(k, String(row.id), row);
+    }
+    // Map records are keyed "person:activity" (or the person's id): look those up directly. Scan all keys only when
+    // the map gained entries since the last save (a first report on an activity), to find the new ones.
+    const lens = this.mapLens || (this.mapLens = {}), mids = Object.keys(S.mods);
+    for (const k of Core.MAPS) {
+      const n = Object.keys(S[k]).length;
+      if (n !== lens[k]) { for (const id of Object.keys(S[k])) if (id === uid || id.startsWith(own) || !this.cache.has(k + '\u0000' + id)) consider(k, id, S[k][id]); lens[k] = n; }
+      else if (k !== 'mods') { if (S[k][uid] !== undefined) consider(k, uid, S[k][uid]); for (const m of mids) { const v = S[k][own + m]; if (v !== undefined) consider(k, own + m, v); } }
+    }
+    if (!writes.length) return 0;
+    this.db.exec('BEGIN');
+    try { for (const [c, id, json, key] of writes) { this.q.put.run(c, id, json); this.cache.set(key, json); } this.db.exec('COMMIT'); }
+    catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    return writes.length;
   }
   /* Sessions with an idle timeout */
   sessionUser(token, idleMs) {

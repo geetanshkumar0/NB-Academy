@@ -61,6 +61,16 @@ if (args.has('--reset')) { for (const f of ['nbacademy.db', 'nbacademy.db-wal', 
 store = new Store(DATA);
 const DEMO = args.has('--demo') || process.env.NB_DEMO === '1';
 let S;
+/* Who may open a file or a SCORM package's files. Working this out needs the person's whole page data (Core.view),
+   which takes a fraction of a second on a large site, and a video plays as many range requests while a SCORM
+   course loads dozens of files: done every time, it held up the whole server. Access once granted is remembered
+   for a few minutes; any change other than a progress report forgets it all. */
+const ACCESS = new Map(), ACCESS_MS = 5 * 60e3; let accessGen = 0;
+function accessOk(key, check) {
+  const hit = ACCESS.get(key), now = Date.now(); if (hit && hit.gen === accessGen && now - hit.t < ACCESS_MS) return true;
+  const ok = !!check(); if (ok) { if (ACCESS.size > 50000) ACCESS.clear(); ACCESS.set(key, {gen:accessGen, t:now}); } return ok;
+}
+function forgetAccess() { accessGen++; ACCESS.clear(); }
 if (store.isEmpty()) {
   if (!DEMO) {
     S = Core.emptyState();
@@ -246,14 +256,22 @@ if (!DEMO) try { setDueAtStart(siteConfig.setDue); } catch (e) { console.log('Du
 if (!DEMO) try { mergeCoursesAtStart(siteConfig.mergeCourses); } catch (e) { console.log('Move learners at start-up failed: ' + e.message); }
 
 /* Run an operation. If it fails part-way, reload the last saved state so nothing half-done remains. */
+/* Progress reports: frequent (every few seconds per learner watching a video), and they change only the person's own records */
+const PROGRESS_OPS = new Set(['heartbeat', 'touch', 'saveProgress', 'docTime', 'scormCommit']);
+let fullSaveTimer = null;
+function fullSaveSoon() { if (fullSaveTimer) return; fullSaveTimer = setTimeout(() => { fullSaveTimer = null; try { store.save(S); } catch (e) { console.error('Save error:', e.message); } }, 60e3); fullSaveTimer.unref?.(); }
 function runOp(uid, name, payload) {
-  try { const r = Core.run(S, uid, name, payload, env); store.save(S); return r; }
-  catch (e) { S = store.load(); throw e; }
+  try {
+    const r = Core.run(S, uid, name, payload, env);
+    if (PROGRESS_OPS.has(name)) { store.saveFor(S, uid); fullSaveSoon(); } else { store.save(S); forgetAccess(); }
+    return r;
+  }
+  catch (e) { S = store.load(); forgetAccess(); throw e; }
 }
-function mutate(fn) { try { const r = fn(); store.save(S); return r; } catch (e) { S = store.load(); throw e; } }
+function mutate(fn) { try { const r = fn(); store.save(S); forgetAccess(); return r; } catch (e) { S = store.load(); forgetAccess(); throw e; } }
 
 /* ---------- Scheduler and email delivery ---------- */
-function runTick() { try { const n = Core.tick(S, env); if (n) store.save(S); } catch (e) { console.error('Scheduler error:', e.message); S = store.load(); } }
+function runTick() { try { const n = Core.tick(S, env); if (n) { store.save(S); forgetAccess(); } } catch (e) { console.error('Scheduler error:', e.message); S = store.load(); } }
 let mailing = false;
 /* Plain-language advice for the most common mail server refusals */
 function smtpHint(cfg, msg) {
@@ -562,7 +580,7 @@ async function handle(req, res) {
     if ((req.method === 'GET' || req.method === 'HEAD') && p.startsWith('/files/')) {
       const id = p.split('/')[2], me = currentUser(req) || mediaUser(id, url.searchParams.get('k')); if (!me) return sendErr(res, 401, 'Please log in.');
       const f = S.files.find(x => x.id === id);
-      if (!f || !Core.canReadFile(S, me.uid, id)) return sendErr(res, 404, 'File not found.');
+      if (!f || !accessOk(me.uid + '\u0000f\u0000' + id, () => Core.canReadFile(S, me.uid, id))) return sendErr(res, 404, 'File not found.');
       const fp = store.filePath(id); if (!fs.existsSync(fp)) return sendErr(res, 404, 'File not found.');
       // Course content is view-only for learners: never sent as a download, and kinds a browser cannot show are not sent at all
       const viewOnly = !Core.mayDownloadFile(S, me.uid, id), playable = INLINE_TYPES.test(f.type) || (viewOnly && /^(video|audio)\/[\w.+-]+$/.test(f.type));
@@ -591,7 +609,7 @@ async function handle(req, res) {
     if (req.method === 'GET' && p.startsWith('/scorm/')) {
       const me = currentUser(req); if (!me) return sendErr(res, 401, 'Please log in.');
       const [, , cmid, ...rest] = p.split('/'); const m = S.mods[cmid];
-      const V = m && Core.view(S, me.uid); if (!m || m.type !== 'scorm' || !V?.mods[cmid] || V.mods[cmid].oversightOnly) return sendErr(res, 404, 'Not found.');
+      if (!m || m.type !== 'scorm' || !accessOk(me.uid + '\u0000s\u0000' + cmid, () => { const V = Core.view(S, me.uid); return V?.mods[cmid] && !V.mods[cmid].oversightOnly; })) return sendErr(res, 404, 'Not found.');
       const page = (title, msg) => send(res, 200, `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:15px/1.5 system-ui,sans-serif;padding:24px;color:#15212b"><h2 style="margin:0 0 8px">${title}</h2><p>${msg.replace(/[<>&]/g, c => ({'<':'&lt;', '>':'&gt;', '&':'&amp;'}[c]))}</p></body>`, {'Content-Type':'text/html; charset=utf-8'});
       try { ensureScorm(m); } catch (e) { return page('This SCORM package could not be opened', e.message + ' Ask an administrator to upload the package again.'); }
       const dir = store.scormDir(cmid); let rel; try { rel = decodeURIComponent(rest.join('/')); } catch (e) { return sendErr(res, 400, 'Bad file name.'); }
@@ -684,7 +702,7 @@ async function handle(req, res) {
       if (b.op === 'deleteUser' || (b.op === 'suspendUser' && b.payload?.on)) store.dropUserSessions(b.payload.id);
       if (['setOwnPassword', 'updateProfile'].includes(b.op) && b.payload?.password) { /* keep this session, end others */ }
       if (S.outbox.some(m => m.status === 'queued')) setImmediate(deliverMail);
-      if (['heartbeat', 'touch', 'saveProgress', 'docTime', 'supportSend', 'supportRead', 'supportStatus'].includes(b.op)) return send(res, 200, {result}); // frequent, answer only (no page data)
+      if (['heartbeat', 'touch', 'saveProgress', 'docTime', 'scormCommit', 'supportSend', 'supportRead', 'supportStatus'].includes(b.op)) return send(res, 200, {result}); // frequent, answer only (no page data)
       return send(res, 200, {result, state:viewFor(me.uid)});
     }
     if (p === '/api/admin/storage' || p === '/api/admin/storage/clean') {

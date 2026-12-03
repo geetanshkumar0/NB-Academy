@@ -737,9 +737,11 @@ function mountPlayers() {
       const raw = Number(st.raw), max = st.max !== '' && !isNaN(st.max) ? Number(st.max) : 100, min = st.min !== '' && !isNaN(st.min) ? Number(st.min) : 0;
       return max > min ? Math.round((raw - min) / (max - min) * 1000) / 10 : raw; };
     const status12 = () => st.success === 'passed' ? 'passed' : st.success === 'failed' ? 'failed' : st.status;
-    const commit = finish => { if (!learner || (!dirty && !finish)) return Promise.resolve(); dirty = false;
+    // keepalive: still sent while the tab is closing (browsers allow up to 64 KB that way)
+    const commit = (finish, keepalive) => { if (!learner || (!dirty && !finish)) return Promise.resolve(); dirty = false;
       const payload = {mid, cmi:{'cmi.core.lesson_location':st.location, 'cmi.suspend_data':st.suspend, 'cmi.core.lesson_status':status12(), 'cmi.core.score.raw':percent() === '' ? '' : String(percent())}, finish};
-      saving = B.op('scormCommit', payload).then(out => { const k = S.me + ':' + mid; S.resume[k] = Object.assign(S.resume[k] || {}, {location:st.location, suspend:st.suspend, status:status12(), score:percent()}); const el = document.getElementById('scormstatus'); if (el) el.textContent = `Saved ${new Date().toLocaleTimeString('en-IN', {hour:'numeric', minute:'2-digit'})}`;
+      const ka = keepalive && JSON.stringify(payload).length < 60000 ? {keepalive:true} : undefined;
+      saving = B.op('scormCommit', payload, ka).then(out => { const k = S.me + ':' + mid; S.resume[k] = Object.assign(S.resume[k] || {}, {location:st.location, suspend:st.suspend, status:status12(), score:percent()}); const el = document.getElementById('scormstatus'); if (el) el.textContent = `Saved ${new Date().toLocaleTimeString('en-IN', {hour:'numeric', minute:'2-digit'})}`;
         if (out.result?.completed && !r.completed) { r.completed = true; toast('Module completed'); setTimeout(async () => setState(await B.init()), 0); } }).catch(() => { dirty = true; });
       return saving; };
     const countOf = (k, prefix) => { const n = new Set(Object.keys(extra).filter(x => x.startsWith(prefix)).map(x => x.slice(prefix.length).split('.')[0])); return String(n.size); };
@@ -799,6 +801,12 @@ function mountPlayers() {
       GetDiagnostic:c2 => ''
     };
     scormAPI = window.API;
+    /* Some packages only store their place and never ask the LMS to save it (or only when they are closed properly,
+       which does not happen when the tab is closed). Save whatever changed every 20 seconds, and when the tab is
+       hidden or closed, so the learner always resumes where they were. */
+    const flush = () => { if (dirty) commit(false, true); };
+    const t = setInterval(() => { if (!document.body.contains(f)) { clearInterval(t); document.removeEventListener('visibilitychange', vis); removeEventListener('pagehide', flush); return; } if (dirty) commit(false); }, 20e3);
+    const vis = () => { if (document.hidden) flush(); }; document.addEventListener('visibilitychange', vis); addEventListener('pagehide', flush);
     if (!B.server) { const data = B.fileData?.(m.launchFileId); if (data) { try { f.srcdoc = decodeURIComponent(data.slice(data.indexOf(',') + 1)); } catch (e) {} } }
   }
 }

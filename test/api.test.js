@@ -1124,6 +1124,45 @@ test('phones: full-screen player for SCORM and documents; the document timer and
   assert.match(va, /if \(!cont\) beat\(true\);/);
 });
 
+test('progress reports save quickly and survive a restart; file access is remembered, and taken away on removal', async () => {
+  const Store = require('../server/store.js'), a = await login('admin');
+  const r0 = await op(a, 'newUser', {firstname:'Quick', lastname:'Save', username:'quick.save', email:'quick.save@example.com', welcome:false, password:'Pass@2026', personas:['learner']}); assert.equal(r0.status, 200, r0.text);
+  const uid = r0.json.result.id;
+  const en = await op(a, 'enrolUser', {cid:'c6', userId:uid, role:'student'}); assert.ok(en.status === 200 || /already enrolled/.test(en.text), en.text);
+  const u = getState().users.find(x => x.id === uid); Object.assign(u, {mustChangePassword:false, termsAccepted:99, prefsSet:true}); _store().save(getState());
+  const lc = await login('quick.save', 'Pass@2026'), fresh = () => new Store(_store().dir).load();
+  // a video position report is answered without page data and is on disk at once
+  let r = await op(lc, 'saveProgress', {mid:'m42', position:12, duration:30}); assert.equal(r.status, 200, r.text); assert.equal(r.json.state, undefined);
+  assert.equal(fresh().resume[`${uid}:m42`].position, 12, 'the position is saved straight away');
+  r = await op(lc, 'saveProgress', {mid:'m42', position:30, duration:30}); assert.equal(r.json.result.completed, true);
+  // SCORM saves are answered without page data too, and kept
+  r = await op(lc, 'scormCommit', {mid:'m43', cmi:{'cmi.core.lesson_location':'slide-7', 'cmi.suspend_data':'abc', 'cmi.core.lesson_status':'incomplete'}}); assert.equal(r.status, 200, r.text); assert.equal(r.json.state, undefined);
+  const back = fresh(); assert.equal(back.resume[`${uid}:m43`].location, 'slide-7', 'the SCORM place is saved straight away'); assert.ok(back.completion[`${uid}:m42`] || back.resume[`${uid}:m42`].completed, 'and the completed video');
+  // video and SCORM files: allowed while enrolled, refused right after removal from the course
+  const vid = getState().mods.m42.fileId;
+  assert.equal((await call('GET', `/files/${vid}/v.mp4`, null, lc, {Range:'bytes=0-3'})).status, 206);
+  assert.equal((await call('GET', '/scorm/m43/index.html', null, lc)).status, 200);
+  const un = await op(a, 'unenrol', {cid:'c6', userId:uid}); assert.equal(un.status, 200, un.text);
+  assert.equal((await call('GET', `/files/${vid}/v.mp4`, null, lc, {Range:'bytes=0-3'})).status, 404, 'remembered access is forgotten on removal');
+  assert.equal((await call('GET', '/scorm/m43/index.html', null, lc)).status, 404);
+  // a large site: a progress report must not hold up the server (a full save checked every row: ~0.35 s each)
+  const en2 = await op(a, 'enrolUser', {cid:'c6', userId:uid, role:'student'}); assert.equal(en2.status, 200, en2.text);
+  const S = getState(), add = [], mids = Object.keys(S.mods).slice(0, 15);
+  for (let i = 0; i < 4000; i++) { add.push({...u, id:'u_qs' + i, username:'qs' + i, email:`qs${i}@corp.example`}); }
+  S.users.push(...add); add.forEach((x, i) => { S.enrol.push({id:'e_qs' + i, courseId:'c1', userId:x.id, role:'student', time:Date.now()}); mids.forEach(m => { S.resume[x.id + ':' + m] = {position:i, duration:600, watched:i, updated:Date.now()}; }); });
+  for (let i = 0; i < 20000; i++) S.logs.push({id:'l_qs' + i, t:Date.now(), userId:'u_qs1', action:'x', detail:'y'.repeat(60)});
+  _store().save(S);
+  try {
+    const t = Date.now(); for (let i = 0; i < 10; i++) assert.equal((await op(lc, 'saveProgress', {mid:'m42', position:i, duration:30})).status, 200);
+    const ms = (Date.now() - t) / 10; assert.ok(ms < 120, `a progress report took ${ms} ms on a site with ${S.users.length} people`);
+    assert.equal(fresh().resume[`${uid}:m42`].position, 9);
+  } finally {
+    S.users = S.users.filter(x => !x.id.startsWith('u_qs')); S.enrol = S.enrol.filter(e => !e.id.startsWith('e_qs')); S.logs = S.logs.filter(l => !l.id.startsWith('l_qs'));
+    for (const k of Object.keys(S.resume)) if (k.startsWith('u_qs')) delete S.resume[k];
+    _store().save(S);
+  }
+});
+
 test('videos: a signed link works without the sign-in cookie (phone browsers\' own players), and files stream with ranges', async () => {
   const a = await login('admin');
   const r0 = await op(a, 'newUser', {firstname:'Media', lastname:'Key', username:'media.key', email:'media.key@example.com', welcome:false, password:'Pass@2026', personas:['learner']}); assert.equal(r0.status, 200, r0.text);
