@@ -66,6 +66,7 @@ let S;
    course loads dozens of files: done every time, it held up the whole server. Access once granted is remembered
    for a few minutes; any change other than a progress report forgets it all. */
 const ACCESS = new Map(), ACCESS_MS = 5 * 60e3; let accessGen = 0;
+const SCORM_OK = new Map(), SCORM_PATHS = new Map(), GZ_JOBS = new Map(), GZ_DIR = path.join(DATA, 'scorm-gz');
 function accessOk(key, check) {
   const hit = ACCESS.get(key), now = Date.now(); if (hit && hit.gen === accessGen && now - hit.t < ACCESS_MS) return true;
   const ok = !!check(); if (ok) { if (ACCESS.size > 50000) ACCESS.clear(); ACCESS.set(key, {gen:accessGen, t:now}); } return ok;
@@ -324,7 +325,7 @@ function extractScorm(fileId, cmid) {
   try { files = resolvePackage(unzip(fs.readFileSync(fp))).filter(f => !/(^|\/)__MACOSX\//.test(f.name)); info = scormLaunch(files); } catch (e) { throw new Core.OpError(`This SCORM package cannot be used: ${e.message}`, 400); }
   const dir = store.scormDir(cmid); fs.rmSync(dir, {recursive:true, force:true});
   for (const f of files) { const out = path.join(dir, f.name); if (!out.startsWith(dir + path.sep)) continue; fs.mkdirSync(path.dirname(out), {recursive:true}); fs.writeFileSync(out, f.data); }
-  fs.writeFileSync(path.join(dir, '.package'), fileId);
+  fs.writeFileSync(path.join(dir, '.package'), fileId); SCORM_OK.delete(cmid); SCORM_PATHS.clear();
   return info;
 }
 function ensureScorm(m) {
@@ -336,6 +337,85 @@ function ensureScorm(m) {
 }
 const SCORM_TYPES = {'.html':'text/html; charset=utf-8', '.htm':'text/html; charset=utf-8', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.xml':'application/xml', '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.gif':'image/gif', '.svg':'image/svg+xml', '.webp':'image/webp', '.mp4':'video/mp4', '.webm':'video/webm', '.mp3':'audio/mpeg', '.wav':'audio/wav', '.woff':'font/woff', '.woff2':'font/woff2', '.ttf':'font/ttf', '.pdf':'application/pdf', '.vtt':'text/vtt', '.swf':'application/x-shockwave-flash', '.mjs':'text/javascript', '.txt':'text/plain; charset=utf-8', '.xsd':'application/xml', '.dtd':'application/xml-dtd', '.ico':'image/x-icon', '.bmp':'image/bmp', '.otf':'font/otf', '.eot':'application/vnd.ms-fontobject', '.m4a':'audio/mp4', '.m4v':'video/mp4', '.ogg':'audio/ogg', '.oga':'audio/ogg', '.ogv':'video/ogg', '.aac':'audio/aac', '.wasm':'application/wasm', '.csv':'text/csv', '.webmanifest':'application/manifest+json', '.map':'application/json'};
 
+/* SCORM files. A Storyline package is a thousand files or more, and the course shows nothing until its
+   big scripts (several MB) and the first slide's files have arrived. So each file is cheap to serve:
+   the package is checked once per run, file look-ups are remembered, text files are sent gzipped (made
+   once, kept in data/scorm-gz), and the browser keeps every file: links carry the package id
+   (/scorm/<mod>~<package>/…), so a new upload gets new links and the old copies are never used again. */
+const gzippable = t => /^text\/|javascript|json|xml|svg/.test(t || '');
+function scormPrepared(m) {
+  if (SCORM_OK.get(m.id) === m.packageId && m.scormVersion) return;
+  ensureScorm(m); SCORM_OK.set(m.id, m.packageId); SCORM_PATHS.clear();
+  setTimeout(() => warmScorm(m.id, m.packageId).catch(() => {}), 50);
+}
+function scormFile(cmid, pkg, rel) {
+  const key = cmid + '\u0000' + pkg + '\u0000' + rel; if (SCORM_PATHS.has(key)) return SCORM_PATHS.get(key);
+  const dir = store.scormDir(cmid); let fp = path.join(dir, rel), hit = null;
+  if (fp.startsWith(dir + path.sep) && !fs.existsSync(fp)) { // packages made on Windows sometimes differ only in capital letters from what they link to
+    let cur = dir; for (const part of rel.split('/')) { const h = fs.existsSync(cur) && fs.statSync(cur).isDirectory() ? fs.readdirSync(cur).find(x => x.toLowerCase() === part.toLowerCase()) : null; if (!h) { cur = null; break; } cur = path.join(cur, h); }
+    if (cur) fp = cur;
+  }
+  if (fp.startsWith(dir + path.sep)) { try { const st = fs.statSync(fp); if (st.isFile()) hit = {fp, size:st.size, mtime:Math.floor(st.mtimeMs)}; } catch (e) {} }
+  if (SCORM_PATHS.size > 20000) SCORM_PATHS.clear();
+  SCORM_PATHS.set(key, hit); return hit;
+}
+// The gzipped copy of a text file (made once, off the main thread); null when gzip does not help
+function scormGz(cmid, pkg, rel, f) {
+  const out = path.join(GZ_DIR, cmid, String(pkg).replace(/[^\w-]/g, '_'), rel + '.gz');
+  if (!out.startsWith(GZ_DIR + path.sep)) return Promise.resolve(null);
+  try { const st = fs.statSync(out); if (st.mtimeMs >= f.mtime) return Promise.resolve(st.size ? {file:out, size:st.size} : null); } catch (e) {}
+  if (GZ_JOBS.has(out)) return GZ_JOBS.get(out);
+  const job = (async () => {
+    const buf = await fs.promises.readFile(f.fp);
+    const gz = await new Promise((ok, no) => zlib.gzip(buf, {level:6}, (e, r) => e ? no(e) : ok(r)));
+    const keep = gz.length < buf.length * 0.9; await fs.promises.mkdir(path.dirname(out), {recursive:true});
+    const tmp = out + '.' + process.pid + '.tmp'; await fs.promises.writeFile(tmp, keep ? gz : ''); await fs.promises.rename(tmp, out); // an empty copy means "send it as it is"
+    return keep ? {file:out, size:gz.length} : null;
+  })().catch(() => null).finally(() => GZ_JOBS.delete(out));
+  GZ_JOBS.set(out, job); return job;
+}
+// After a package is first opened, gzip its text files in the background, so learners never wait for it
+async function warmScorm(cmid, pkg) {
+  const base = path.join(GZ_DIR, cmid), mine = String(pkg).replace(/[^\w-]/g, '_'), done = path.join(base, mine, '.done');
+  try { for (const d of fs.readdirSync(base)) if (d !== mine) fs.rmSync(path.join(base, d), {recursive:true, force:true}); } catch (e) {} // copies of earlier uploads
+  if (fs.existsSync(done)) return;
+  const dir = store.scormDir(cmid), walk = d => fs.readdirSync(d, {withFileTypes:true}).flatMap(x => x.isDirectory() ? walk(path.join(d, x.name)) : [path.join(d, x.name)]);
+  for (const fp of walk(dir)) {
+    if (SCORM_OK.get(cmid) !== pkg) return; // a new package came in
+    if (!gzippable(SCORM_TYPES[path.extname(fp).toLowerCase()])) continue;
+    const st = fs.statSync(fp); if (st.size < 1024) continue;
+    await scormGz(cmid, pkg, path.relative(dir, fp).split(path.sep).join('/'), {fp, size:st.size, mtime:Math.floor(st.mtimeMs)});
+  }
+  fs.mkdirSync(path.dirname(done), {recursive:true}); fs.writeFileSync(done, String(Date.now()));
+}
+async function serveScorm(req, res, p) {
+  const me = currentUser(req); if (!me) return sendErr(res, 401, 'Please log in.');
+  const [, , seg, ...rest] = p.split('/'), [cmid, ver] = seg.split('~'), m = S.mods[cmid];
+  if (!m || m.type !== 'scorm' || !accessOk(me.uid + '\u0000s\u0000' + cmid, () => { if (Core.modAccess(S, me.uid, m)) return true; const V = Core.view(S, me.uid); return V?.mods[cmid] && !V.mods[cmid].oversightOnly; })) return sendErr(res, 404, 'Not found.');
+  const page = (title, msg) => send(res, 200, `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:15px/1.5 system-ui,sans-serif;padding:24px;color:#15212b"><h2 style="margin:0 0 8px">${title}</h2><p>${msg.replace(/[<>&]/g, c => ({'<':'&lt;', '>':'&gt;', '&':'&amp;'}[c]))}</p>`, {'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store'});
+  try { scormPrepared(m); } catch (e) { return page('This SCORM package could not be opened', e.message + ' Ask an administrator to upload the package again.'); }
+  let rel; try { rel = decodeURIComponent(rest.join('/')); } catch (e) { return sendErr(res, 400, 'Bad file name.'); }
+  const f = scormFile(cmid, m.packageId, rel);
+  if (!f) return rel === (m.launch || '').split('?')[0] ? page('The start page of this package is missing', `The package says it starts at "${rel}", but that file is not in the package. Ask an administrator to upload the package again.`) : sendErr(res, 404, 'Not found.');
+  const type = SCORM_TYPES[path.extname(f.fp).toLowerCase()] || 'application/octet-stream', current = ver && ver === String(m.packageId);
+  const tag = `"${f.size.toString(36)}-${f.mtime.toString(36)}"`;
+  const headers = {'Content-Type':type, 'Cache-Control':current ? 'private, max-age=31536000, immutable' : 'private, no-cache', 'Accept-Ranges':'bytes', Vary:'Accept-Encoding',
+    'Content-Security-Policy':"default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: mediastream:; frame-ancestors 'self'"};
+  const inm = req.headers['if-none-match'] || '';
+  if (inm && inm.split(',').some(t => t.trim().replace(/^W\//, '').replace(/-gz"$/, '"') === tag)) { res.writeHead(304, {...SEC_HEADERS, ...headers, ETag:tag}); return res.end(); }
+  // Byte ranges, so audio and video inside packages can stream and seek (Safari needs this)
+  const total = f.size, range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (range) {
+    let a = range[1] === '' ? Math.max(0, total - Number(range[2])) : Number(range[1]), b = range[1] !== '' && range[2] !== '' ? Number(range[2]) : total - 1; b = Math.min(b, total - 1);
+    if (a > b || a >= total) { res.writeHead(416, {...SEC_HEADERS, 'Content-Range':`bytes */${total}`}); return res.end(); }
+    res.writeHead(206, {...SEC_HEADERS, ...headers, ETag:tag, 'Content-Range':`bytes ${a}-${b}/${total}`, 'Content-Length':b - a + 1}); if (req.method === 'HEAD') return res.end(); return fs.createReadStream(f.fp, {start:a, end:b}).pipe(res);
+  }
+  if (total >= 1024 && gzippable(type) && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+    const gz = await scormGz(cmid, m.packageId, rel, f);
+    if (gz) { res.writeHead(200, {...SEC_HEADERS, ...headers, ETag:tag.slice(0, -1) + '-gz"', 'Content-Encoding':'gzip', 'Content-Length':gz.size}); if (req.method === 'HEAD') return res.end(); return fs.createReadStream(gz.file).pipe(res); }
+  }
+  res.writeHead(200, {...SEC_HEADERS, ...headers, ETag:tag, 'Content-Length':total}); if (req.method === 'HEAD') return res.end(); return fs.createReadStream(f.fp).pipe(res);
+}
 const EMAIL_ICON_CACHE = new Map();
 /* Uploads in pieces (for files over 16 MB). The server is far from many users (high latency), and one
    connection over a long distance is slow, so the browser sends 8 MB pieces on several connections at once.
@@ -606,28 +686,7 @@ async function handle(req, res) {
       if (!png) { const b = Core.emailIcon(mm[1], '#' + mm[2], x => zlib.deflateSync(x, {level:9})); if (!b) return sendErr(res, 404, 'Not found.'); png = Buffer.from(b); if (EMAIL_ICON_CACHE.size > 200) EMAIL_ICON_CACHE.clear(); EMAIL_ICON_CACHE.set(key, png); }
       return send(res, 200, png, {'Content-Type':'image/png', 'Cache-Control':'public, max-age=31536000, immutable', 'Cross-Origin-Resource-Policy':'cross-origin'});
     }
-    if (req.method === 'GET' && p.startsWith('/scorm/')) {
-      const me = currentUser(req); if (!me) return sendErr(res, 401, 'Please log in.');
-      const [, , cmid, ...rest] = p.split('/'); const m = S.mods[cmid];
-      if (!m || m.type !== 'scorm' || !accessOk(me.uid + '\u0000s\u0000' + cmid, () => { if (Core.modAccess(S, me.uid, m)) return true; const V = Core.view(S, me.uid); return V?.mods[cmid] && !V.mods[cmid].oversightOnly; })) return sendErr(res, 404, 'Not found.');
-      const page = (title, msg) => send(res, 200, `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:15px/1.5 system-ui,sans-serif;padding:24px;color:#15212b"><h2 style="margin:0 0 8px">${title}</h2><p>${msg.replace(/[<>&]/g, c => ({'<':'&lt;', '>':'&gt;', '&':'&amp;'}[c]))}</p></body>`, {'Content-Type':'text/html; charset=utf-8'});
-      try { ensureScorm(m); } catch (e) { return page('This SCORM package could not be opened', e.message + ' Ask an administrator to upload the package again.'); }
-      const dir = store.scormDir(cmid); let rel; try { rel = decodeURIComponent(rest.join('/')); } catch (e) { return sendErr(res, 400, 'Bad file name.'); }
-      let fp = path.join(dir, rel);
-      if (fp.startsWith(dir + path.sep) && !fs.existsSync(fp)) { // packages made on Windows sometimes differ only in capital letters from what they link to
-        const parts = rel.split('/'); let cur = dir; for (const part of parts) { const hit = fs.existsSync(cur) && fs.statSync(cur).isDirectory() ? fs.readdirSync(cur).find(x => x.toLowerCase() === part.toLowerCase()) : null; if (!hit) { cur = null; break; } cur = path.join(cur, hit); } if (cur) fp = cur; }
-      if (!fp.startsWith(dir + path.sep) || !fs.existsSync(fp) || fs.statSync(fp).isDirectory()) return rel === (m.launch || '').split('?')[0] ? page('The start page of this package is missing', `The package says it starts at "${rel}", but that file is not in it.`) : sendErr(res, 404, 'Not found.');
-      const headers = {'Content-Type':SCORM_TYPES[path.extname(fp).toLowerCase()] || 'application/octet-stream', 'Cache-Control':'private, max-age=600', 'Accept-Ranges':'bytes',
-        'Content-Security-Policy':"default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: mediastream:; frame-ancestors 'self'"};
-      // Byte ranges, so audio and video inside packages can stream and seek (Safari needs this)
-      const total = fs.statSync(fp).size, range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
-      if (range) {
-        let a = range[1] === '' ? Math.max(0, total - Number(range[2])) : Number(range[1]), b = range[1] !== '' && range[2] !== '' ? Number(range[2]) : total - 1; b = Math.min(b, total - 1);
-        if (a > b || a >= total) { res.writeHead(416, {...SEC_HEADERS, 'Content-Range':`bytes */${total}`}); return res.end(); }
-        res.writeHead(206, {...SEC_HEADERS, ...headers, 'Content-Range':`bytes ${a}-${b}/${total}`, 'Content-Length':b - a + 1}); return fs.createReadStream(fp, {start:a, end:b}).pipe(res);
-      }
-      res.writeHead(200, {...SEC_HEADERS, ...headers, 'Content-Length':total}); return fs.createReadStream(fp).pipe(res);
-    }
+    if ((req.method === 'GET' || req.method === 'HEAD') && p.startsWith('/scorm/')) return await serveScorm(req, res, p);
     if (req.method === 'GET' && p === '/api/state') { const me = currentUser(req); if (!me) return send(res, 200, {state:null}); return send(res, 200, {state:viewFor(me.uid), server:true}); }
     // Help center: just the conversations, polled every few seconds while the chat is open (not the whole page data)
     if (req.method === 'GET' && p === '/api/support') { const me = currentUser(req); if (!me) return sendErr(res, 401, 'Please sign in.'); return send(res, 200, {support:Core.supportView(S, Core.H(S, me.uid).freeze())}, {'Cache-Control':'no-store'}); }

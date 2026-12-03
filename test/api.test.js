@@ -144,8 +144,9 @@ const MAN_2004 = `<?xml version="1.0" encoding="UTF-8"?><manifest identifier="NB
 test('SCORM 2004 packages zipped one folder deep: found, served, streamed and re-read when older', async () => {
   const admin = await login('admin'), asha = await login('asha');
   const audio = Buffer.alloc(5000, 7); audio.write('ID3', 0);
+  const APP_JS = Array.from({length:800}, (_, i) => `window.slide${i} = function () { return 'Slide ${i} of the story'; };`).join('\n');
   const zip = makeZip([['NoBroker Story/imsmanifest.xml', MAN_2004], ['NoBroker Story/content/scormdriver/indexAPI.html', '<!doctype html><script src="../shared/player.mjs" type="module"></script>API_1484_11'],
-    ['NoBroker Story/content/shared/player.js', 'x'], ['NoBroker Story/content/shared/player.mjs', 'export default 1'], ['NoBroker Story/content/Media/Intro.MP3', audio]]);
+    ['NoBroker Story/content/shared/player.js', 'x'], ['NoBroker Story/content/shared/player.mjs', 'export default 1'], ['NoBroker Story/content/Media/Intro.MP3', audio], ['NoBroker Story/content/shared/app.js', APP_JS]]);
   const up = await call('POST', '/api/upload?name=story.zip', zip, admin, {'Content-Type':'application/zip'}); assert.equal(up.status, 200, up.text);
   const sid = getState().courses.find(c => c.id === 'c1').sections[0].id;
   const sm = await op(admin, 'saveMod', {cid:'c1', type:'scorm', sid, name:'NoBroker Story', visible:true, fields:{packageId:up.json.result.id, maxgrade:100}});
@@ -157,6 +158,17 @@ test('SCORM 2004 packages zipped one folder deep: found, served, streamed and re
   // a link that differs only in capital letters still works; byte ranges for media
   const part = await fetch(`${base}/scorm/${mid}/NoBroker%20Story/content/media/intro.mp3`, {headers:{Cookie:asha, Range:'bytes=0-2'}});
   assert.equal(part.status, 206); assert.equal(part.headers.get('content-range'), 'bytes 0-2/5000'); assert.equal(Buffer.from(await part.arrayBuffer()).toString(), 'ID3');
+  // Big packages load quickly: links carry the package id, so the browser keeps every file; text files go gzipped; unchanged files answer 304
+  assert.match(fs.readFileSync(path.join(__dirname, '../public/js/base.js'), 'utf8'), /scormUrl: m => .*'~' \+ m\.packageId/);
+  const vurl = `${base}/scorm/${mid}~${m.packageId}/NoBroker%20Story/content/shared/app.js`;
+  const js = await fetch(vurl, {headers:{Cookie:asha, 'Accept-Encoding':'gzip'}});
+  assert.equal(js.status, 200); assert.equal(js.headers.get('content-encoding'), 'gzip'); assert.match(js.headers.get('cache-control'), /immutable/);
+  assert.ok(Number(js.headers.get('content-length')) < APP_JS.length / 5, 'sent gzipped'); assert.equal(await js.text(), APP_JS);
+  const again = await fetch(vurl, {headers:{Cookie:asha, 'Accept-Encoding':'gzip', 'If-None-Match':js.headers.get('etag')}}); assert.equal(again.status, 304);
+  const plain = await fetch(`${base}/scorm/${mid}/NoBroker%20Story/content/shared/app.js`, {headers:{Cookie:asha, 'Accept-Encoding':'identity'}});
+  assert.equal(plain.headers.get('content-encoding'), null); assert.match(plain.headers.get('cache-control'), /no-cache/); assert.equal(await plain.text(), APP_JS);
+  assert.equal((await fetch(vurl.replace('app.js', 'nothing.js'), {headers:{Cookie:asha}})).status, 404);
+  assert.equal((await fetch(vurl, {headers:{Cookie:await login('dev')}})).status, 404, 'still only for people who may open the activity');
   // A package saved before SCORM 2004 support (wrong launch, no version) is read again when opened
   const S = getState(); S.mods[mid].launch = 'content/shared/player.js'; delete S.mods[mid].scormVersion;
   assert.equal((await call('GET', `/scorm/${mid}/x`, null, asha)).status, 404);

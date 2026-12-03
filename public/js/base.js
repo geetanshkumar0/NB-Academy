@@ -180,7 +180,7 @@ const ServerBackend = {
   fileUrl: (f, dl) => `/files/${f.id}/${encodeURIComponent(f.name)}${dl ? '?dl=1' : S?.mediaKeys?.[f.id] ? '?k=' + encodeURIComponent(S.mediaKeys[f.id]) : ''}`,
   backupUrl: (cid, users) => `/api/backup/${cid}${users ? '?users=1' : ''}`,
   certPdfUrl: code => `/cert/${code}.pdf`,
-  scormUrl: m => { const [p, q] = (m.launch || 'index.html').split('?'); return `/scorm/${m.id}/${p.split('/').map(encodeURIComponent).join('/')}${q ? '?' + q : ''}`; },
+  scormUrl: m => { const [p, q] = (m.launch || 'index.html').split('?'); return `/scorm/${m.id}${/^[\w-]+$/.test(m.packageId || '') ? '~' + m.packageId : ''}/${p.split('/').map(encodeURIComponent).join('/')}${q ? '?' + q : ''}`; },
   async fileText(f) { const r = await fetch(this.fileUrl(f)); return r.text(); }
 };
 const LocalBackend = (() => {
