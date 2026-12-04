@@ -193,6 +193,42 @@ function linkedinFollowUpAtStart(list) {
     done[key] = Date.now(); store.save(S);
   }
 }
+/* Once at start-up: HR learners assigned to the wrong course (server/site-admins.js `moveHRLearners` {from, into, since}).
+   `into` is found by its exact short name among courses that are not archived; `from` by its short name (archived or not).
+   `into` becomes a published, visible HR course; learners in `from` move across with their due date and assignment details;
+   old links to `from` open `into` (S.site.courseMoves); everyone moved, or assigned `into` since `since` (YYYY-MM-DD, India
+   time) and not finished, gets one email with the right link. */
+function moveHRLearnersAtStart(list) {
+  const done = S.site.hrMoved || (S.site.hrMoved = {});
+  const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
+  for (const {from, into, since} of list || []) {
+    const key = norm(from) + ' → ' + norm(into); if (done[key]) continue;
+    const T = S.courses.filter(c => c.status !== 'archived' && norm(c.shortname) === norm(into)), F = S.courses.filter(c => norm(c.shortname) === norm(from) && c !== T[0]);
+    if (T.length !== 1 || F.length !== 1) { console.log(`Move HR learners "${from}" → "${into}": ${T.length} / ${F.length} matching courses; skipped (tried again at the next start)`); continue; }
+    const t = T[0], f = F[0], h = Core.H(S, null), now = Date.now(), m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(since || ''), from0 = m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) - 330 * 6e4 : now;
+    const changes = [];
+    if (!t.hr) { t.hr = true; t.selfenrol = false; Core._.hrCertificate(S, env, t); changes.push('made an HR course'); for (const e of S.enrol) if (e.courseId === t.id && h.isLearner(t.id, e.userId)) e.hr = true; }
+    if ((t.status || 'published') !== 'published') { t.status = 'published'; changes.push('published'); }
+    if (t.visible === false) { t.visible = true; changes.push('made visible'); }
+    const moved = [];
+    for (const e of S.enrol.filter(x => x.courseId === f.id && h.isLearner(f.id, x.userId))) {
+      const u = h.user(e.userId); if (!u) continue;
+      let te = S.enrol.find(x => x.courseId === t.id && x.userId === u.id);
+      if (te && !h.isLearner(t.id, u.id)) continue; // builds or teaches the new course: leave them
+      if (!te) { te = {id:env.uid('e'), courseId:t.id, userId:u.id, role:'student', time:now}; S.enrol.push(te); }
+      for (const k of ['due', 'mandatory', 'assignedBy', 'assignedAt', 'source', 'hrRem', 'hrMissed', 'remindersSent', 'lockNotified']) if (e[k] !== undefined && (te[k] === undefined || k === 'due')) te[k] = e[k];
+      te.hr = true; S.enrol = S.enrol.filter(x => x !== e); S.groups.filter(g => g.courseId === f.id).forEach(g => g.members = g.members.filter(id => id !== u.id));
+      const day = Core.sheetDay(u.doj); if (day) Core._.joinBatches(S, env, t.id, u.id, day);
+      moved.push(u.id);
+    }
+    S.site.courseMoves = {...(S.site.courseMoves || {}), [f.id]:t.id};
+    const notify = new Set([...moved, ...S.enrol.filter(e => e.courseId === t.id && e.hr && !e.completedAt && (e.assignedAt || 0) >= from0 && h.isLearner(t.id, e.userId)).map(e => e.userId)]);
+    for (const uid of notify) { const e = S.enrol.find(x => x.courseId === t.id && x.userId === uid); Core._.notifyT(S, env, 'hrMoved', uid, {course:t.fullname, due:e?.due ? Core._.fmtD(e.due) : 'as before', short:'Use this link for the course'}, 'course', t.id); }
+    Core._.audit(S, env, null, 'HR learners moved to the right course', `${f.shortname} → ${t.shortname}`, `${moved.length} moved, ${notify.size} emailed${changes.length ? '; course ' + changes.join(', ') : ''} (server configuration)`);
+    console.log(`Moved ${moved.length} HR learners from "${f.shortname}" to "${t.shortname}"; ${notify.size} emailed.`);
+    done[key] = now; store.save(S);
+  }
+}
 /* Once at start-up: make a course an HR course (server/site-admins.js `makeHR`), by full or short name. Its learners stay
    enrolled with their progress and become HR enrolments (HR Analytics); due dates already passed raise no "missed" alerts. */
 function makeHRAtStart(list) {
@@ -327,6 +363,7 @@ if (!S.site.failedRequeued2) { const n = Core.requeueFailed(S); S.site.failedReq
 if (!S.site.failedRequeued1) { const n = Core.requeueFailed(S); S.site.failedRequeued1 = Date.now(); if (n) { Core._.audit(S, env, null, 'Failed emails sent again', '', `${n} email${n === 1 ? '' : 's'} (once, at start-up)`); console.log(`${n} failed emails queued again.`); } store.save(S); }
 if (!DEMO) try { addCertificateAtStart(siteConfig.addCertificate); } catch (e) { console.log('Certificates at start-up failed: ' + e.message); }
 if (!DEMO) try { linkedinFollowUpAtStart(siteConfig.linkedinFollowUp); } catch (e) { console.log('LinkedIn follow-up failed: ' + e.message); }
+if (!DEMO) try { moveHRLearnersAtStart(siteConfig.moveHRLearners); } catch (e) { console.log('Moving HR learners failed: ' + e.message); }
 if (!DEMO) try { makeHRAtStart(siteConfig.makeHR); } catch (e) { console.log('HR courses at start-up failed: ' + e.message); }
 if (!DEMO) try { setDueAtStart(siteConfig.setDue); } catch (e) { console.log('Due dates at start-up failed: ' + e.message); }
 if (!DEMO) try { mergeCoursesAtStart(siteConfig.mergeCourses); } catch (e) { console.log('Move learners at start-up failed: ' + e.message); }
@@ -964,4 +1001,4 @@ if (require.main === module) {
   const stop = () => { try { store.save(S); } catch (x) {} process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
-module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
+module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};

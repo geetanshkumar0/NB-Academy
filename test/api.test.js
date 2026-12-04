@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -2123,4 +2123,26 @@ test('Dates in emails and notifications are India time, even on a server clock s
   const src = fs.readFileSync(path.join(__dirname, '../public/core.js'), 'utf8');
   assert.match(src, /function fmtD\(t\) \{[^\n]*timeZone:'Asia\/Kolkata'/);
   assert.match(s, /12:28/);
+});
+
+test('moveHRLearners: learners assigned the old course move to the right one, which opens for them; old links redirect; one email with the new link', async () => {
+  const S = getState(), cat = S.courses[0].catId, now = Date.now(), due = now + 7 * 864e5;
+  S.courses.push({id:'c_old', fullname:'PoSH Comprehensive V2', shortname:'PoSH Comprehensive - Employee', catId:cat, summary:'', visible:false, status:'archived', hr:true, sections:[{id:'s_old', name:'General', mods:[]}]},
+    {id:'c_new', fullname:'PoSH Comprehensive (2026)', shortname:'PoSH Comprehensive V2', catId:cat, summary:'', visible:false, status:'draft', sections:[{id:'s_new', name:'General', mods:[]}]});
+  S.enrol.push({id:'e_o1', courseId:'c_old', userId:'u4', role:'student', time:now, hr:true, due, assignedBy:'u1', assignedAt:now, mandatory:true, source:'hr'},
+    {id:'e_n1', courseId:'c_new', userId:'u5', role:'student', time:now, hr:true, due, assignedBy:'u1', assignedAt:now});
+  const before = S.outbox.length;
+  moveHRLearnersAtStart([{from:'PoSH Comprehensive - Employee', into:'PoSH Comprehensive V2', since:new Date(now).toISOString().slice(0, 10)}]);
+  const t = S.courses.find(c => c.id === 'c_new'); assert.equal(t.hr, true); assert.equal(t.status, 'published'); assert.equal(t.visible, true);
+  const e = S.enrol.find(x => x.courseId === 'c_new' && x.userId === 'u4'); assert.ok(e && e.hr && e.due === due && e.assignedBy === 'u1', 'moved with due date and assigner');
+  assert.ok(!S.enrol.some(x => x.courseId === 'c_old'), 'out of the old course'); assert.equal(S.site.courseMoves.c_old, 'c_new');
+  const mails = S.outbox.slice(before).filter(m => m.key === 'hrMoved'); assert.deepEqual(mails.map(m => m.userId).sort(), ['u4', 'u5']);
+  assert.ok(mails[0].body.includes('go=course&id=c_new'), 'the right link');
+  const asha = await login('asha'), st = (await call('GET', '/api/state', null, asha)).json.state;
+  assert.ok(st.courses.some(c => c.id === 'c_new'), 'the learner can open the course'); assert.equal(st.site.courseMoves.c_old, 'c_new');
+  moveHRLearnersAtStart([{from:'PoSH Comprehensive - Employee', into:'PoSH Comprehensive V2', since:'2026-12-04'}]); assert.equal(S.outbox.filter(m => m.key === 'hrMoved').length, 2, 'once');
+  assert.match(fs.readFileSync(path.join(__dirname, '../public/js/views-activities.js'), 'utf8'), /const moved = S\.site\.courseMoves\?\.\[p\.id\]/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /from:'PoSH Comprehensive - Employee', into:'PoSH Comprehensive V2'/);
+  S.enrol = S.enrol.filter(x => !['c_old', 'c_new'].includes(x.courseId)); S.courses = S.courses.filter(c => !['c_old', 'c_new'].includes(c.id)); delete S.site.courseMoves;
+  for (const id of Object.keys(S.mods)) if (S.mods[id].courseId === 'c_new') delete S.mods[id];
 });

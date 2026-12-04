@@ -57,6 +57,11 @@ module.exports = {
   linkedinFollowUp: [
     'Google Sheets - Basics',         // requested 4 Dec 2026
   ],
+  // Once at start-up: HR learners assigned to the wrong course move to the right one (exact short names), which becomes a
+  // published, visible HR course; old links redirect; people moved or assigned the right course since `since` get the new link.
+  moveHRLearners: [
+    {from:'PoSH Comprehensive - Employee', into:'PoSH Comprehensive V2', since:'2026-12-04'},   // requested 4 Dec 2026
+  ],
   unenrolLearner: [
     'geetansh.kumar@nobroker.in',     // requested 10 Nov 2026
   ],

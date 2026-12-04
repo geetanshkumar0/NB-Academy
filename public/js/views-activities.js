@@ -40,6 +40,7 @@ function lockScreen(c) {
       <form data-form="requestAccess" class="stack"><input type="hidden" name="cid" value="${c.id}"><div class="field"><label for="arr">Why do you need more time? (required)</label><textarea id="arr" name="reason" rows="4" minlength="10" required placeholder="For example: I was on approved leave from 12 to 22 October and need one more week."></textarea></div><p class="err" id="arerr" hidden></p><div><button class="btn primary" type="submit">Request access</button></div></form>`}</div>`;
 }
 VIEWS.course = (p) => {
+  const moved = S.site.courseMoves?.[p.id]; if (moved && moved !== p.id && (!h.course(p.id) || !h.canView(p.id)) && h.course(moved)) return VIEWS.course({...p, id:moved}); // an old link to a course that was replaced
   const c = h.course(p.id); if (!c) return notFound();
   if (!h.canView(c.id)) return viewEnrolPage(c);
   const st = h.isLearner(c.id), e = h.enrolOf(c.id), status = st ? h.status(c.id) : null;
