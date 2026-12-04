@@ -2005,6 +2005,18 @@ test('linkedinFollowUp in site-admins.js emails certificate holders the LinkedIn
   S.certIssued = S.certIssued.filter(x => !/^ci_fu/.test(x.id)); S.courses = S.courses.filter(x => x.id !== 'c_fu'); delete S.mods.m_fu1; delete S.mods.m_fuc;
 });
 
+test('Certificates: no signatory; the verification link is fine print at the bottom left; existing sites drop the saved signatory once', async () => {
+  const old = {site:{cert:{template:'classic', signatureName:'Gaurav Garg`', signatureTitle:'Deputy Vice President - HR', body:'has successfully completed'}}, users:[], cohorts:[], rules:[], roles:[]};
+  assert.ok(Core.tidyData(old).some(x => /signatory "Gaurav Garg`" removed/.test(x))); assert.equal(old.site.cert.signatureName, ''); assert.equal(old.site.cert.signatureTitle, '');
+  old.site.cert.signatureName = 'Later'; Core.tidyData(old); assert.equal(old.site.cert.signatureName, 'Later', 'once only');
+  const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), va = read('public/js/views-activities.js'), pdf = read('server/pdf.js'), adm = read('public/js/views-admin.js');
+  const fn = va.slice(va.indexOf('function certificateHTML('), va.indexOf('BODIES.certificate'));
+  assert.doesNotMatch(fn, /signature/); assert.match(fn, /<p class="cert-verify">Verify at /); assert.match(read('public/app.html'), /\.cert \.cert-verify\{text-align:left;font-size:\.68rem/);
+  assert.doesNotMatch(pdf.slice(0, pdf.indexOf('function hrCert(')), /signatureName/); assert.match(pdf, /text\(`Verify at \$\{o\.verifyUrl\}`, 60, 52, 'F1', 7/);
+  assert.doesNotMatch(adm, /Signatory name/);
+  assert.match(read('public/app.html'), /\.cert \.meta>span:last-child\{text-align:right/); assert.match(pdf, /right\('Verification code', y \+ 16/);
+});
+
 test('accounts listed for removal are deleted at start-up, but never a built-in administrator', async () => {
   const S0 = getState(); const admin = S0.users.find(u => u.username === 'admin'), dev = S0.users.find(u => u.username === 'dev');
   const devEnrolments = S0.enrol.filter(e => e.userId === dev.id).length; assert.ok(devEnrolments > 0);

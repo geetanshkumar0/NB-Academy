@@ -606,6 +606,8 @@ function tidyData(S) {
   // Brand colours: primary #FB3753 and accent black, set once (October 2026) over whatever was saved before; later changes in Branding stay
   const br = S.site?.branding; if (br && S.site.brandColours !== 2) { S.site.brandColours = 2; if (br.primary !== '#FB3753' || br.accent !== '#000000') { br.primary = '#FB3753'; br.accent = '#000000'; out.push('Brand colours set: primary #FB3753, accent black'); } }
   // The NoBroker Academy logo (brand-assets.js) replaces a logo uploaded before, once; a logo uploaded later in Branding is kept
+  // Certificates no longer carry a signatory (December 2026): clear the saved name and title once
+  if (S.site?.cert && !S.site.certNoSignature) { S.site.certNoSignature = 1; if (S.site.cert.signatureName || S.site.cert.signatureTitle) { out.push(`Certificates: signatory "${S.site.cert.signatureName}" removed`); S.site.cert.signatureName = ''; S.site.cert.signatureTitle = ''; } }
   // Learners no longer see a course's Participants list (December 2026); once, so an administrator can still give it back in Roles
   if (S.site && !S.site.learnerNoParticipants) { S.site.learnerNoParticipants = 1; const st = (S.roles || []).find(r => r.id === 'student'); if (st?.caps?.['course:viewparticipants']) { delete st.caps['course:viewparticipants']; out.push('Learner role: Participants list removed'); } }
   if (br && (S.site.brandLogo || 0) < 3) { S.site.brandLogo = 3; if (br.logo) { br.logo = null; out.push('Site logo: replaced by the built-in NoBroker Academy logo'); } } // 3: November 2026 logo

@@ -26,9 +26,9 @@ function certificatePdf(o) {
   const y = 120;
   text('Date of issue', 90, y + 16, 'F1', 9, '0.45 0.47 0.49'); text(o.date, 90, y, 'F2', 12);
   if (o.expires) { text('Valid until', 250, y + 16, 'F1', 9, '0.45 0.47 0.49'); text(o.expires, 250, y, 'F2', 12); }
-  text('Verification code', 420, y + 16, 'F1', 9, '0.45 0.47 0.49'); text(o.code, 420, y, 'F2', 12);
-  if (o.signatureName) { c.push(`0.3 0.3 0.3 RG 0.6 w 600 ${y + 2} m 760 ${y + 2} l S`); text(o.signatureName, 600, y - 14, 'F2', 11); if (o.signatureTitle) text(o.signatureTitle, 600, y - 28, 'F1', 9, '0.45 0.47 0.49'); }
-  if (o.verifyUrl) text(`Verify at ${o.verifyUrl}`, 90, 70, 'F1', 9, '0.45 0.47 0.49');
+  const right = (str, yy, font, size, rgb) => text(str, 752 - widthOf(str, size, font === 'F2'), yy, font, size, rgb); // right-aligned where the signature used to be
+  right('Verification code', y + 16, 'F1', 9, '0.45 0.47 0.49'); right(o.code, y, 'F2', 12);
+  if (o.verifyUrl) text(`Verify at ${o.verifyUrl}`, 60, 52, 'F1', 7, '0.45 0.47 0.49'); // fine print, bottom left
   return finish(c, o);
 }
 // HR course certificate: the corner shapes and red % mark of o.art (coordinates from the top), then the wording, centred

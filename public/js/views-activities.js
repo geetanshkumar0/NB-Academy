@@ -548,8 +548,8 @@ function certificateHTML(m, c, iss, who) {
   return `<div class="cert tpl-${esc(cs.template || 'classic')}"><div class="row" style="justify-content:center">${LOGO}<b style="font-family:var(--f-display)">${esc(S.site.name)}</b></div>
     <h2>Certificate of Completion</h2><p class="eyebrow">This certifies that</p><div class="who">${esc(fullname(who))}</div>
     <p>${esc(cs.body || 'has successfully completed')}</p><p style="font-size:1.25rem;font-weight:650;margin-top:6px">${esc(c.fullname)}</p>${iss.grade != null ? `<p class="small" style="margin-top:6px">Final course grade: ${iss.grade.toFixed(1)}%</p>` : ''}
-    <div class="meta"><span><b>Date</b>${fmtDateOnly(iss.time)}</span>${iss.expires ? `<span><b>Valid until</b>${fmtDateOnly(iss.expires)}</span>` : ''}<span><b>Verification code</b><span class="mono">${esc(iss.code)}</span></span>${cs.signatureName ? `<span class="sig"><b>${esc(cs.signatureName)}</b>${esc(cs.signatureTitle || '')}</span>` : ''}</div>
-    ${url ? `<p class="small" style="margin-top:14px;opacity:.75">Verify at ${esc(url)}</p>` : ''}</div>`;
+    <div class="meta"><span><b>Date</b>${fmtDateOnly(iss.time)}</span>${iss.expires ? `<span><b>Valid until</b>${fmtDateOnly(iss.expires)}</span>` : ''}<span><b>Verification code</b><span class="mono">${esc(iss.code)}</span></span></div>
+    ${url ? `<p class="cert-verify">Verify at ${esc(url)}</p>` : ''}</div>`;
 }
 BODIES.certificate = (m, c) => {
   let html = '';
