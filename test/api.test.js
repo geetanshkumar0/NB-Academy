@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -1967,6 +1967,42 @@ test('Certificate issued: email with an Add to LinkedIn button (and link in the 
   assert.match(fs.readFileSync(path.join(__dirname, '../public/js/views-activities.js'), 'utf8'), /class="btn linkedin" href="\$\{esc\(C\.linkedinUrl\(S, iss, c\.fullname\)\)\}"/);
   S.certIssued = S.certIssued.filter(x => x.id !== cert.id); delete S.completion['u4:m_li1'];
   S.enrol = S.enrol.filter(e => e.courseId !== 'c_li'); S.courses = S.courses.filter(x => x.id !== 'c_li'); delete S.mods.m_li1; delete S.mods[cert.cmid];
+});
+
+test('HR Participants: HRBPs remove people who left from every HR course at once; temporary accounts go inactive; admins may deactivate employees', async () => {
+  const hr = await login('hema'), a = await login('admin'), S = getState();
+  const cids = S.courses.filter(c => c.hr && c.status === 'published').map(c => c.id).slice(0, 2); assert.ok(cids.length >= 1);
+  for (const cid of cids) assert.equal((await op(hr, 'hrAssign', {cid, people:[{fullname:'Leaver Temp', email:'leaver.temp@corp.example'}, {fullname:'Rohan Mehta', email:S.users.find(u => u.username === 'rohan').email}]})).status, 200);
+  const T = () => getState(), temp = T().users.find(u => u.email === 'leaver.temp@corp.example'), rohan = T().users.find(u => u.username === 'rohan');
+  assert.ok(T().outbox.some(m => m.userId === temp.id && /^hr/.test(m.key)));
+  assert.equal((await op(await login('rohan'), 'hrRemovePeople', {userIds:[temp.id]})).status, 403, 'learners cannot');
+  let r = await op(hr, 'hrRemovePeople', {userIds:[temp.id, rohan.id], reason:'Left the company', deactivate:true});
+  assert.equal(r.status, 200); assert.equal(r.json.result.people, 2); assert.equal(r.json.result.enrols, cids.length * 2); assert.equal(r.json.result.inactive, 1, 'an HRBP cannot deactivate an employee account');
+  const hrIds = new Set(T().courses.filter(c => c.hr).map(c => c.id));
+  assert.ok(!T().enrol.some(e => hrIds.has(e.courseId) && (e.userId === temp.id || e.userId === rohan.id)), 'out of every HR course');
+  assert.equal(T().users.find(u => u.id === temp.id).suspended, true); assert.ok(!T().users.find(u => u.id === rohan.id).suspended);
+  assert.ok(T().enrol.some(e => e.userId === rohan.id && !hrIds.has(e.courseId)), 'other courses stay');
+  assert.ok(!T().outbox.some(m => m.userId === temp.id && m.status === 'queued' && /^hr/.test(m.key)), 'queued HR emails dropped');
+  assert.ok(T().audit.some(x => x.action === 'Removed from HR courses' && x.target === 'Leaver Temp' && /account made inactive/.test(x.detail || '')));
+  assert.equal((await op(hr, 'hrRemovePeople', {userIds:[rohan.id]})).status, 400, 'nothing left to remove');
+  assert.equal((await op(hr, 'hrAssign', {cid:cids[0], people:[{fullname:'Rohan Mehta', email:rohan.email}]})).status, 200);
+  r = await op(a, 'hrRemovePeople', {userIds:[rohan.id], deactivate:true}); assert.equal(r.json.result.inactive, 1, 'an administrator can');
+  T().users.find(u => u.id === rohan.id).suspended = false; delete T().users.find(u => u.id === rohan.id).inactiveSince;
+  const ui = fs.readFileSync(path.join(__dirname, '../public/js/views-workspaces.js'), 'utf8'); assert.match(ui, /VIEWS\.hrpeople = /); assert.match(ui, /data-go="hrpeople">Participants</);
+});
+
+test('linkedinFollowUp in site-admins.js emails certificate holders the LinkedIn button once, skipping those who already had it', async () => {
+  const S = getState(), cat = S.courses[0].catId, now = Date.now();
+  S.mods.m_fu1 = {id:'m_fu1', courseId:'c_fu', type:'page', name:'Intro', visible:true, content:'x'}; S.mods.m_fuc = {id:'m_fuc', courseId:'c_fu', type:'certificate', name:'Certificate of completion', visible:true, requireCompletion:true, autoIssue:true};
+  S.courses.push({id:'c_fu', fullname:'Follow Up Course', shortname:'FU-test', catId:cat, summary:'', visible:true, sections:[{id:'s_fu', name:'General', mods:['m_fu1', 'm_fuc']}]});
+  S.certIssued.push({id:'ci_fu1', cmid:'m_fuc', userId:'u4', code:'FU1CODE', time:now}, {id:'ci_fu2', cmid:'m_fuc', userId:'u5', code:'FU2CODE', time:now});
+  S.outbox.push({id:'em_fu', userId:'u5', to:'x@y', subject:'Your certificate for Follow Up Course', body:'', html:'<a>Add to LinkedIn profile</a>', key:'certificate', time:now, status:'sent', tries:1});
+  const before = S.outbox.length; linkedinFollowUpAtStart(['FU-test']);
+  const sent = S.outbox.slice(before).filter(m => m.key === 'certLinkedin'); assert.equal(sent.length, 1); assert.equal(sent[0].userId, 'u4');
+  assert.match(sent[0].subject, /Add your Follow Up Course certificate to LinkedIn/); assert.ok(sent[0].html.includes('Add to LinkedIn profile') && sent[0].html.includes('certId=FU1CODE'));
+  linkedinFollowUpAtStart(['FU-test']); assert.equal(S.outbox.filter(m => m.key === 'certLinkedin' && m.userId === 'u4').length, 1, 'once');
+  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /linkedinFollowUp: \[\s*'Google Sheets - Basics'/);
+  S.certIssued = S.certIssued.filter(x => !/^ci_fu/.test(x.id)); S.courses = S.courses.filter(x => x.id !== 'c_fu'); delete S.mods.m_fu1; delete S.mods.m_fuc;
 });
 
 test('accounts listed for removal are deleted at start-up, but never a built-in administrator', async () => {

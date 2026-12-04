@@ -249,7 +249,7 @@ const HR_STATUS = {notstarted:['Not started', ''], inprogress:['In progress', 'b
 const hrD = t => t ? new Date(t).toLocaleDateString('en-IN', {day:'numeric', month:'short', ...(new Date(t).getFullYear() !== new Date().getFullYear() ? {year:'numeric'} : {})}) : '–';
 const hrChip = st => `<span class="chip ${HR_STATUS[st]?.[1] || ''}">${HR_STATUS[st]?.[0] || st}</span>`;
 function hrTabs(on, actions = '') {
-  return `<div class="spread" style="align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:18px">${h.hrAccess() ? `<nav class="tabs" aria-label="HR" style="margin:0;flex:1"><button class="tab ${on === 'courses' ? 'on' : ''}" data-go="hrcourses">Courses</button><button class="tab ${on === 'analytics' ? 'on' : ''}" data-go="hranalytics">HR Analytics</button><button class="tab ${on === 'sheet' ? 'on' : ''}" data-go="hrsheet">Google Sheet</button></nav>` : '<span></span>'}<div class="row" style="gap:8px">${actions}</div></div>`;
+  return `<div class="spread" style="align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:18px">${h.hrAccess() ? `<nav class="tabs" aria-label="HR" style="margin:0;flex:1"><button class="tab ${on === 'courses' ? 'on' : ''}" data-go="hrcourses">Courses</button><button class="tab ${on === 'people' ? 'on' : ''}" data-go="hrpeople">Participants</button><button class="tab ${on === 'analytics' ? 'on' : ''}" data-go="hranalytics">HR Analytics</button><button class="tab ${on === 'sheet' ? 'on' : ''}" data-go="hrsheet">Google Sheet</button></nav>` : '<span></span>'}<div class="row" style="gap:8px">${actions}</div></div>`;
 }
 // Google Sheet sync: the sheet HR keeps (Emp ID | Emp Email | Full Name | Business Unit | Date Of Joining | Course Name), read every 5 minutes
 const hrWhen = t => t ? `${hrD(t)}, ${fmtTime(t)}` : '';
@@ -318,6 +318,31 @@ VIEWS.hrcourses = () => {
         <td><div class="tools">${assign && c.status === 'published' ? `<button class="btn sm" data-act="hrAssign" data-id="${c.id}">Assign</button>` : ''}${rr.length && assign ? `<button class="btn sm ghost" data-act="hraCourse" data-id="${c.id}">People</button>` : ''}${h.canEdit(c.id) ? `<button class="btn sm ghost" data-go="csettings" data-id="${c.id}">Settings</button>` : ''}</div></td></tr>`; }).join('')
       || `<tr><td colspan="7" class="empty">${build ? 'No HR courses yet. Create one with <b>+ New HR course</b>, or tick <b>HR course</b> in an existing course\'s settings.' : 'No HR courses yet. Administrators and content moderators create them.'}</td></tr>`}
     </tbody></table></div>`;
+};
+/* HR Participants: everyone assigned at least one HR course, one row per person, to take out people who have left */
+VIEWS.hrpeople = () => {
+  if (!h.hrAccess()) return notFound('HR Participants are for HRBPs and administrators.');
+  const f = ui.hrp ||= {q:'', course:'', kind:''}, q = f.q.trim().toLowerCase();
+  const by = new Map(); for (const r of C.learnerRows(S, h, {hr:true})) { const x = by.get(r.u.id) || by.set(r.u.id, {u:r.u, rows:[]}).get(r.u.id); x.rows.push(r); }
+  const all = [...by.values()].sort((a, b) => fullname(a.u).localeCompare(fullname(b.u)));
+  const list = all.filter(x => (!f.course || x.rows.some(r => r.c.id === f.course)) && (!f.kind || (f.kind === 'temp' ? !!x.u.hrTemp : !x.u.hrTemp))
+    && (!q || `${fullname(x.u)} ${x.u.email || ''} ${x.u.empId || ''} ${x.u.department || ''}`.toLowerCase().includes(q)));
+  const cs = S.courses.filter(c => c.hr).sort((a, b) => a.fullname.localeCompare(b.fullname));
+  ui.hrpList = list.map(x => x.u.id);
+  return `${phead([['HR Courses', 'hrcourses'], ['Participants']], 'HR Courses').replace('</h1>', ` ${BETA}</h1>`)}
+    ${hrTabs('people', '<button class="btn danger" data-act="hrRemoveSel" id="hrp-rm" disabled>Remove selected</button>')}
+    <p class="muted" style="margin-top:0;max-width:80ch">Everyone assigned an HR course. When someone leaves the company, remove them: they are taken out of every HR course, get no more reminders, and a temporary account is made inactive. Their records stay in the audit log.</p>
+    <div class="row" style="gap:10px;margin-bottom:14px"><input type="search" class="sel-sm" id="hrp-q" placeholder="Search name, email, Emp ID or team" value="${esc(f.q)}" style="min-width:280px">
+      <select class="sel-sm" data-change="hrpFilter" data-k="course"><option value="">All HR courses</option>${cs.map(c => `<option value="${c.id}" ${f.course === c.id ? 'selected' : ''}>${esc(c.fullname)}</option>`).join('')}</select>
+      <select class="sel-sm" data-change="hrpFilter" data-k="kind"><option value="">All accounts</option><option value="temp" ${f.kind === 'temp' ? 'selected' : ''}>Temporary accounts</option><option value="emp" ${f.kind === 'emp' ? 'selected' : ''}>Employee accounts</option></select>
+      <span class="muted small">${list.length} of ${all.length} ${all.length === 1 ? 'person' : 'people'}</span></div>
+    <div class="tw"><table><thead><tr><th style="width:34px"><input type="checkbox" id="hrp-all" aria-label="Select everyone shown"></th><th>Person</th><th>Emp ID</th><th>Team</th><th>Date of joining</th><th>Account</th><th>HR courses</th><th></th></tr></thead><tbody>
+    ${list.slice(0, 1000).map(({u, rows}) => `<tr><td><input type="checkbox" class="hrp-cb" value="${u.id}" aria-label="Select ${esc(fullname(u))}"></td>
+      <td><b>${esc(fullname(u))}</b><br><span class="muted small">${esc(u.email || '')}</span></td><td class="mono small">${esc(u.empId || '—')}</td><td class="small">${esc(u.department || '—')}</td><td class="small">${esc(u.doj || '—')}</td>
+      <td>${u.suspended ? '<span class="chip">Inactive</span>' : u.hrTemp ? '<span class="chip warn">Temporary</span>' : '<span class="chip">Employee</span>'}</td>
+      <td>${rows.map(r => `<span class="chip ${HR_STATUS[r.status]?.[1] || ''}" title="${esc(HR_STATUS[r.status]?.[0] || '')}${r.e.due ? ' · due ' + esc(hrD(r.e.due)) : ''}">${esc(r.c.shortname)} · ${esc(HR_STATUS[r.status]?.[0] || r.status)}</span>`).join(' ')}</td>
+      <td><button class="btn sm danger" data-act="hrRemoveOne" data-id="${u.id}">Remove</button></td></tr>`).join('') || `<tr><td colspan="8" class="empty">${all.length ? 'Nobody matches these filters.' : 'Nobody has been assigned an HR course yet.'}</td></tr>`}
+    </tbody></table></div>${list.length > 1000 ? `<p class="muted small">Showing the first 1,000. Search or filter to find others.</p>` : ''}`;
 };
 // HR Analytics and its download share these filters: course, status, assigned by, team, account kind, date of joining from/to
 const dojNum = v => v ? Number(String(v).replace(/-/g, '')) || null : null;

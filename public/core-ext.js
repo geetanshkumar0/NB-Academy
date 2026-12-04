@@ -193,6 +193,26 @@ op('setPersonas', (S, h, p, env) => {
    once all their HR courses are past due, whether completed or not. Their records, certificates and reports stay. */
 const HR_DAYS = 7, HR_REMIND = [2, 1];
 const hrDueText = t => fmtD(t);
+/* HR Participants: take people who have left the company out of every HR course at once. Records stay (as with
+   "Remove from course"); queued HR emails to them are dropped; temporary accounts are made inactive; an administrator
+   may also make a regular account inactive (`deactivate`). */
+op('hrRemovePeople', (S, h, p, env) => {
+  need(h.hrAccess(), 'Only HRBPs and administrators can remove people from HR courses.');
+  const ids = [...new Set(Array.isArray(p.userIds) ? p.userIds.map(String) : [])]; need(ids.length && ids.length <= 2000, 'Choose who to remove.', 400);
+  const reason = str(p.reason, 200) || 'Left the company', hr = new Set(S.courses.filter(c => c.hr).map(c => c.id)); let people = 0, enrols = 0, off = 0;
+  for (const uid of ids) {
+    const u = h.user(uid); if (!u) continue;
+    const mine = S.enrol.filter(e => hr.has(e.courseId) && e.userId === uid && h.isLearner(e.courseId, uid)); if (!mine.length) continue;
+    S.enrol = S.enrol.filter(e => !mine.includes(e)); for (const e of mine) S.groups.filter(g => g.courseId === e.courseId).forEach(g => g.members = g.members.filter(m => m !== uid));
+    S.outbox = S.outbox.filter(m => !(m.userId === uid && m.status === 'queued' && /^hr/.test(m.key || '')));
+    const deact = !u.suspended && !u.admin && !h.isSuperAdmin(uid) && (u.hrTemp || (p.deactivate && h.isAdmin() && h.mayManage(uid)));
+    if (deact) { u.suspended = true; u.inactiveSince = env.now(); u.hrLeft = true; off++; }
+    people++; enrols += mine.length;
+    audit(S, env, h.meId, 'Removed from HR courses', personName(u), `${reason} · ${mine.map(e => h.course(e.courseId)?.shortname).join(', ')}${deact ? ' · account made inactive' : ''}`);
+  }
+  need(people, 'None of these people are in an HR course.', 400);
+  return {people, enrols, inactive:off};
+});
 op('hrAssign', (S, h, p, env) => {
   need(h.hrAccess(), 'Only HRBPs and administrators can assign HR courses.');
   const c = courseOf(S, p.cid); need(c.hr, 'That is not an HR course.', 400);

@@ -798,3 +798,37 @@ document.addEventListener('input', e => {
   if (e.target.id !== 'live-q') return; liveF().q = e.target.value; const b = document.getElementById('livebox'); if (!b || !ui.liveData) return;
   const pos = e.target.selectionStart; b.innerHTML = liveHTML(ui.liveData); const i = document.getElementById('live-q'); if (i) { i.focus(); i.setSelectionRange(pos, pos); }
 });
+
+/* HR Participants: remove people who have left from every HR course */
+function hrRemoveModal(ids) {
+  const people = ids.map(id => h.user(id)).filter(Boolean); if (!people.length) return;
+  const regular = people.filter(u => !u.hrTemp && !u.suspended && !u.admin);
+  openModal(people.length === 1 ? `Remove ${fullname(people[0])}?` : `Remove ${people.length} people?`, `<form data-form="hrRemove" class="stack"><input type="hidden" name="ids" value="${ids.join(',')}">
+    <p>${people.length === 1 ? `<b>${esc(fullname(people[0]))}</b> (${esc(people[0].email || '')}) is` : `These ${people.length} people are`} taken out of every HR course and ${people.length === 1 ? 'gets' : 'get'} no more reminders. ${people.some(u => u.hrTemp) ? 'Temporary accounts are made inactive, so they can no longer sign in. ' : ''}What they completed stays on record.</p>
+    ${people.length > 1 ? `<div class="card small" style="max-height:160px;overflow:auto;padding:8px 12px">${people.map(u => esc(fullname(u))).join(', ')}</div>` : ''}
+    <div class="field"><label for="hrr-why">Reason</label><input id="hrr-why" name="reason" type="text" value="Left the company" maxlength="200"></div>
+    ${h.isAdmin() && regular.length ? `<label class="row" style="gap:8px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" name="deactivate" style="margin-top:4px"><span>Also mark ${regular.length === 1 ? 'their employee account' : `the ${regular.length} employee accounts`} as inactive (they can no longer sign in to ${esc(S.site.name)}; their other courses and records stay).</span></label>` : ''}
+    <div class="mfoot"><button type="button" class="btn" data-act="closeModal">Cancel</button><button type="submit" class="btn danger-solid">Remove</button></div></form>`);
+}
+Object.assign(A, {
+  hrRemoveOne: d => hrRemoveModal([d.id]),
+  hrRemoveSel: () => hrRemoveModal([...document.querySelectorAll('.hrp-cb:checked')].map(x => x.value)),
+});
+F.hrRemove = async d => {
+  try {
+    const r = await B.op('hrRemovePeople', {userIds:String(d.ids).split(',').filter(Boolean), reason:d.reason, deactivate:!!d.deactivate});
+    if (r.state) setState(r.state); closeModal(); render();
+    const x = r.result || {}; toast(`${x.people} ${x.people === 1 ? 'person' : 'people'} removed from ${x.enrols} HR course enrolment${x.enrols === 1 ? '' : 's'}${x.inactive ? ` · ${x.inactive} account${x.inactive === 1 ? '' : 's'} made inactive` : ''}`);
+  } catch (e) { toast(e.message, 'err'); }
+};
+const hrpSync = () => { const n = document.querySelectorAll('.hrp-cb:checked').length, b = document.getElementById('hrp-rm'); if (b) { b.disabled = !n; b.textContent = n ? `Remove selected (${n})` : 'Remove selected'; } };
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'hrp-all') { document.querySelectorAll('.hrp-cb').forEach(c => c.checked = t.checked); hrpSync(); }
+  else if (t.classList?.contains('hrp-cb')) hrpSync();
+  else if (t.dataset?.change === 'hrpFilter') { (ui.hrp ||= {q:'', course:'', kind:''})[t.dataset.k] = t.value; render(); }
+});
+document.addEventListener('input', e => {
+  if (e.target.id !== 'hrp-q') return; (ui.hrp ||= {q:'', course:'', kind:''}).q = e.target.value; const pos = e.target.selectionStart;
+  clearTimeout(ui.hrpT); ui.hrpT = setTimeout(() => { render(); const i = document.getElementById('hrp-q'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }, 250);
+});

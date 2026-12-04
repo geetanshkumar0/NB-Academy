@@ -52,6 +52,11 @@ module.exports = {
   addCertificate: [
     'Google Sheets - Basics',         // requested 4 Dec 2026
   ],
+  // Once at start-up: email everyone holding a certificate of that course a short follow-up with the "Add to LinkedIn profile"
+  // button (skipped for those whose certificate email already had it).
+  linkedinFollowUp: [
+    'Google Sheets - Basics',         // requested 4 Dec 2026
+  ],
   unenrolLearner: [
     'geetansh.kumar@nobroker.in',     // requested 10 Nov 2026
   ],
