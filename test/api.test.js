@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -2218,7 +2218,7 @@ test('moveHRLearners: learners assigned the old course move to the right one, wh
   moveHRLearnersAtStart([{from:'No such course', into:'Nothing either', since:'2026-12-01'}]); moveHRLearnersAtStart([{from:'No such course', into:'Nothing either', since:'2026-12-01'}]);
   assert.equal(S.audit.filter(x => x.action === 'Start-up job skipped: move HR learners' && x.target === 'No such course → Nothing either').length, 1);
   assert.match(fs.readFileSync(path.join(__dirname, '../public/js/views-activities.js'), 'utf8'), /const moved = S\.site\.courseMoves\?\.\[p\.id\]/);
-  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /fromId:'c491b49e912ae', into:'PoSH Comprehensive V2', since:'2026-12-04', run:2/);
+  
   S.enrol = S.enrol.filter(x => !['c_old', 'c_new'].includes(x.courseId)); S.courses = S.courses.filter(c => !['c_old', 'c_new'].includes(c.id)); delete S.site.courseMoves;
   for (const id of Object.keys(S.mods)) if (S.mods[id].courseId === 'c_new') delete S.mods[id];
 });
@@ -2244,7 +2244,7 @@ test('deleteCourses in site-admins.js deletes a course once after a backup; a co
   const T = getState(); assert.ok(!T.courses.some(c => c.id === 'c_del1'), 'deleted'); assert.ok(T.courses.some(c => c.id === 'c_del2'), 'kept: has records');
   assert.ok(T.audit.some(x => x.action === 'Course deleted' && x.target === 'DEL-1')); assert.ok(T.audit.some(x => x.action === 'Start-up job skipped: delete course' && x.target === 'DEL-2'));
   assert.ok(fs.readdirSync(path.join(process.env.NB_DATA_DIR || path.join(__dirname, '../data'), 'backups')).some(f => f.startsWith('before-deleting-course-')));
-  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /deleteCourses: \[\s*\{id:'c491b49e912ae'/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /deleteCourses: \[\],/);
   T.enrol = T.enrol.filter(e => e.courseId !== 'c_del2'); T.courses = T.courses.filter(c => c.id !== 'c_del2');
 });
 
@@ -2277,4 +2277,69 @@ test('openCourses: a course learners cannot see is published and made visible on
   assert.match(fs.readFileSync(path.join(__dirname, '../public/js/views-course.js'), 'utf8'), /Learners cannot open this course: \$\{shut\}/);
   S.enrol = S.enrol.filter(e => e.courseId !== 'c_op'); S.courses = S.courses.filter(x => x.id !== 'c_op');
   for (const id of Object.keys(S.mods)) if (S.mods[id].courseId === 'c_op') delete S.mods[id];
+});
+
+test('restoreCourses brings back a deleted course with its learners from the backup; the delete job now refuses courses with learners enrolled', async () => {
+  const S = getState(), cat = S.courses[0].catId, now = Date.now();
+  S.mods.m_rs1 = {id:'m_rs1', courseId:'c_rs', type:'page', name:'Episode 1', visible:true, content:'x'};
+  S.courses.push({id:'c_rs', fullname:'PoSH Restore', shortname:'RS-1', catId:cat, summary:'', visible:false, status:'published', hr:true, sections:[{id:'s_rs', name:'General', mods:['m_rs1']}]},
+    {id:'c_rs0', fullname:'Empty old', shortname:'RS-0', catId:cat, summary:'', visible:false, status:'archived', sections:[{id:'s_rs0', name:'General', mods:[]}]});
+  S.enrol.push({id:'e_rs1', courseId:'c_rs', userId:'u4', role:'student', time:now, hr:true, due:now + 7 * 864e5, assignedBy:'u1', assignedAt:now});
+  S.site.courseMoves = {...(S.site.courseMoves || {}), c_rs:'c_somewhere'};
+  // the new guard: learners enrolled → not deleted
+  deleteCoursesAtStart([{id:'c_rs'}]); assert.ok(getState().courses.some(c => c.id === 'c_rs'));
+  assert.ok(getState().audit.some(x => x.action === 'Start-up job skipped: delete course' && /1 learners are still enrolled/.test(x.detail)));
+  // what happened on the live site: the course was deleted with its (not started) learners; then restore
+  const store = require('../server/store.js'); const T = getState();
+  delete T.site.coursesDeleted.c_rs; T.enrol = T.enrol.filter(e => e.courseId !== 'c_rs'); deleteCoursesAtStart([{id:'c_rs0'}]); // makes a backup (without the learner)…
+  assert.ok(!getState().courses.some(c => c.id === 'c_rs0'));
+  restoreCoursesAtStart([{id:'c_rs0'}]); assert.ok(!getState().courses.some(c => c.id === 'c_rs0'), 'an empty old course stays deleted');
+  assert.ok(getState().audit.some(x => x.action === 'Course not restored' && x.target === 'RS-0'));
+  T.enrol.push({id:'e_rs1', courseId:'c_rs', userId:'u4', role:'student', time:now, hr:true, due:now + 7 * 864e5, assignedBy:'u1', assignedAt:now});
+  // simulate the old delete (no learner guard): back up, then remove course, activity and enrolment
+  const dir = path.join(process.env.NB_DATA_DIR || path.join(__dirname, '../data'), 'backups');
+  const before = new Set(fs.readdirSync(dir)); const { DatabaseSync } = require('node:sqlite');
+  const live = fs.readdirSync(path.join(dir, '..')).find(f => f === 'nbacademy.db');
+  const { saveNow } = require('../server/server.js'); if (saveNow) saveNow();
+  const file = path.join(dir, 'before-deleting-course-9999-test.db'); const db = new DatabaseSync(file); db.exec('CREATE TABLE records (coll TEXT, id TEXT, data TEXT)');
+  const ins = db.prepare('INSERT INTO records VALUES (?, ?, ?)'); const G = getState();
+  ins.run('courses', 'c_rs', JSON.stringify(G.courses.find(c => c.id === 'c_rs'))); ins.run('mods', 'm_rs1', JSON.stringify(G.mods.m_rs1)); ins.run('enrol', 'e_rs1', JSON.stringify(G.enrol.find(e => e.id === 'e_rs1'))); db.close();
+  G.courses = G.courses.filter(c => c.id !== 'c_rs'); delete G.mods.m_rs1; G.enrol = G.enrol.filter(e => e.courseId !== 'c_rs');
+  restoreCoursesAtStart([{id:'c_rs'}]);
+  const R = getState(), c = R.courses.find(x => x.id === 'c_rs'); assert.ok(c, 'restored'); assert.equal(c.status, 'published'); assert.equal(c.visible, true);
+  const e = R.enrol.find(x => x.courseId === 'c_rs' && x.userId === 'u4'); assert.ok(e && e.hr && e.assignedBy === 'u1', 'enrolment back with its details'); assert.ok(R.mods.m_rs1);
+  assert.equal(R.site.courseMoves.c_rs, undefined, 'old links open the course again');
+  const asha = await login('asha'); assert.ok((await call('GET', '/api/state', null, asha)).json.state.courses.some(x => x.id === 'c_rs'), 'the learner sees it');
+  fs.unlinkSync(file); R.enrol = R.enrol.filter(x => x.courseId !== 'c_rs'); R.courses = R.courses.filter(x => x.id !== 'c_rs'); delete R.mods.m_rs1;
+});
+
+test('keepCourse: learners wrongly moved to the duplicate and then removed from it are put back in the kept course; the duplicate goes; links fixed; one email', async () => {
+  const S = getState(), cat = S.courses[0].catId, now = Date.now(), due = now + 7 * 864e5;
+  S.mods.m_k1 = {id:'m_k1', courseId:'c_keep', type:'page', name:'Episode 1', visible:true, content:'x'};
+  S.courses.push({id:'c_keep', fullname:'PoSH Comprehensive V2', shortname:'KEEP-V2', catId:cat, summary:'', visible:false, status:'published', hr:true, sections:[{id:'s_k', name:'General', mods:['m_k1']}]},
+    {id:'c_dup', fullname:'PoSH Comprehensive V2', shortname:'KEEP-Employee', catId:cat, summary:'', visible:true, status:'published', hr:true, sections:[{id:'s_kd', name:'General', mods:[]}]});
+  S.attempts.push({id:'a_k1', cmid:'m_k1', userId:'u6', score:1, finished:true}); // learner records stay in the kept course
+  S.site.courseMoves = {...(S.site.courseMoves || {}), c_keep:'c_dup'};
+  // the learners sat in the duplicate when a backup was taken…
+  const dir = path.join(process.env.NB_DATA_DIR || path.join(__dirname, '../data'), 'backups'); fs.mkdirSync(dir, {recursive:true});
+  const { DatabaseSync } = require('node:sqlite'); const file = path.join(dir, 'before-deleting-course-0000-keep-test.db');
+  const db = new DatabaseSync(file); db.exec('CREATE TABLE records (coll TEXT, id TEXT, data TEXT)'); const ins = db.prepare('INSERT INTO records VALUES (?, ?, ?)');
+  ins.run('enrol', 'e_k1', JSON.stringify({id:'e_k1', courseId:'c_dup', userId:'u4', role:'student', time:now, hr:true, due, assignedBy:'u1', assignedAt:now}));
+  ins.run('enrol', 'e_k2', JSON.stringify({id:'e_k2', courseId:'c_dup', userId:'u5', role:'student', time:now, hr:true, due, assignedBy:'u1', assignedAt:now})); db.close();
+  // …and an administrator has since removed them from it
+  const before = S.outbox.length;
+  keepCourseAtStart([{keep:'c_keep', drop:'KEEP-Employee', run:1}]);
+  const T = getState(), k = T.courses.find(c => c.id === 'c_keep');
+  assert.equal(k.visible, true); assert.equal(k.status, 'published');
+  for (const u of ['u4', 'u5']) { const e = T.enrol.find(x => x.courseId === 'c_keep' && x.userId === u); assert.ok(e && e.hr && e.due === due && e.assignedBy === 'u1', u + ' put back'); }
+  assert.ok(!T.courses.some(c => c.id === 'c_dup' && c.status !== 'archived'), 'duplicate gone');
+  assert.equal(T.site.courseMoves.c_keep, undefined, 'the kept course opens itself'); assert.equal(T.site.courseMoves.c_dup, 'c_keep', 'links to the duplicate open the kept course');
+  assert.deepEqual(T.outbox.slice(before).filter(m => m.key === 'hrMoved').map(m => m.userId).sort(), ['u4', 'u5']);
+  assert.ok(T.outbox.slice(before).find(m => m.key === 'hrMoved').body.includes('go=course&id=c_keep'));
+  assert.ok(T.audit.some(x => x.action === 'Course kept, duplicate removed' && /2 learners put back/.test(x.detail)));
+  const asha = await login('asha'), st = (await call('GET', '/api/state', null, asha)).json.state; assert.ok(st.courses.some(c => c.id === 'c_keep'), 'the learner sees it in My learning');
+  keepCourseAtStart([{keep:'c_keep', drop:'KEEP-Employee', run:1}]); assert.equal(T.outbox.filter(m => m.key === 'hrMoved' && m.userId === 'u4').length >= 1, true);
+  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /keepCourse: \[\s*\{keep:'c491b49e912ae', drop:'PoSH Comprehensive - Employee', run:1\}/);
+  fs.unlinkSync(file); T.attempts = T.attempts.filter(a => a.id !== 'a_k1'); T.enrol = T.enrol.filter(e => !['c_keep', 'c_dup'].includes(e.courseId)); T.courses = T.courses.filter(c => !['c_keep', 'c_dup'].includes(c.id));
+  for (const id of Object.keys(T.mods)) if (['c_keep', 'c_dup'].includes(T.mods[id].courseId)) delete T.mods[id];
 });

@@ -59,10 +59,8 @@ module.exports = {
   ],
   // Once at start-up: HR learners assigned to the wrong course move to the right one (exact short names), which becomes a
   // published, visible HR course; old links redirect; people moved or assigned the right course since `since` get the new link.
-  moveHRLearners: [
-    {from:'PoSH Comprehensive - Employee', into:'PoSH Comprehensive V2', since:'2026-12-04'},   // requested 4 Dec 2026
-    {from:'PoSH Comprehensive - Employee', fromId:'c491b49e912ae', into:'PoSH Comprehensive V2', since:'2026-12-04', run:2},   // again, 4 Dec 1:30 pm: by course id, and a second email
-  ],
+  // Finished (4 Dec 2026): learners now handled by keepCourse below.
+  moveHRLearners: [],
   setTeams: [   // requested 4 Dec 2026: Google Sheets - Basics learners (by email); teams not on the site yet are added
     {team:'HomeStore', emails:[
       'priya.meti@nobroker.in',
@@ -237,8 +235,12 @@ module.exports = {
     {course:'Google Sheets - Basics', template:'glass'},   // requested 4 Dec 2026: Glass in #FB3753 and white
   ],
   // Once at start-up: delete a course for good (backup first). Refused, and noted in the audit log, if it holds learner records.
-  deleteCourses: [
-    {id:'c491b49e912ae', name:'PoSH Comprehensive - Employee (old version)'},   // requested 4 Dec 2026; old links open PoSH Comprehensive V2
+  deleteCourses: [],   // c491b49e912ae is the course to KEEP (PoSH Comprehensive V2); see keepCourse
+  // Once at start-up: keep one copy of a course (by id) and drop the other (by short name): learners who were in the dropped
+  // copy (now or in today's backups) are enrolled in the kept one, which becomes a published, visible HR course; the dropped
+  // copy's links open the kept one; the dropped copy is deleted (archived if it has learner records); those put back are emailed.
+  keepCourse: [
+    {keep:'c491b49e912ae', drop:'PoSH Comprehensive - Employee', run:1},   // 4 Dec 2026, 6 pm
   ],
   // Once at start-up: a badge earned by completing the course (found by exact short name, else full name); people who already
   // completed it get it at once. `art` is built-in artwork from public/js/base.js (BADGE_ART).

@@ -19,6 +19,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
+const {DatabaseSync} = require('node:sqlite');
 const Core = require('../public/core.js');
 const Store = require('./store.js');
 const {sendMail, sendMany} = require('./mailer.js');
@@ -282,6 +283,8 @@ function deleteCoursesAtStart(list) {
     if (!c) { done[id] = Date.now(); store.save(S); continue; }
     const admin = S.users.find(u => u.builtinAdmin && !u.suspended) || S.users.find(u => u.admin && !u.suspended);
     if (!admin) { console.log('Delete course: no administrator account; skipped'); continue; }
+    const enrolled = S.enrol.filter(e => e.courseId === id && Core.H(S, null).isLearner(id, e.userId)).length;
+    if (enrolled) { Core._.audit(S, env, null, 'Start-up job skipped: delete course', c.shortname, `${enrolled} learners are still enrolled in it (${id}${name ? ', ' + name : ''}); not deleted.`); done[id] = Date.now(); store.save(S); continue; }
     const dir = path.join(DATA, 'backups'); fs.mkdirSync(dir, {recursive:true});
     const file = path.join(dir, 'before-deleting-course-' + new Date().toISOString().replace(/[:.]/g, '-') + '.db');
     try { store.db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`); } catch (e) { console.log('Delete course: backup failed, skipped: ' + e.message); continue; }
@@ -336,6 +339,105 @@ function openCoursesAtStart(list) {
       Core._.audit(S, env, null, 'Course opened to learners', c.shortname, `${c.fullname} (${c.id}${c.hr ? ', HR' : ''}): ${changes.join(', ') || 'already published and visible'}; ${learners.length} learners enrolled${blocked.length ? `; still cannot open it: ${blocked.slice(0, 20).map(([u, why]) => `${h.fullname(u)} (${why})`).join(', ')}` : '; all can open it'} (server configuration)`);
     }
     done[key] = Date.now(); store.save(S);
+  }
+}
+/* Once at start-up: bring back a course deleted by `deleteCourses` from the backup taken just before (server/site-admins.js
+   `restoreCourses` [{id}]). Only when the backup shows learners enrolled in it (an old, empty course stays deleted). Restores
+   the course with its sections, activities, enrolments (dates, due dates, who assigned), groups, badges and any progress,
+   makes it published and visible, and stops old links redirecting elsewhere. */
+function restoreCoursesAtStart(list) {
+  const done = S.site.coursesRestored || (S.site.coursesRestored = {});
+  for (const {id} of list || []) {
+    if (!id || done[id]) continue;
+    if (S.courses.some(c => c.id === id)) { done[id] = 'present'; store.save(S); continue; }
+    const dir = path.join(DATA, 'backups'); let files = [];
+    try { files = fs.readdirSync(dir).filter(f => /^before-deleting-course-.*\.db$/.test(f)).sort().reverse(); } catch (e) {}
+    let rows = null, used = '';
+    for (const f of files) {
+      try {
+        const db = new DatabaseSync(path.join(dir, f), {readOnly:true});
+        const all = db.prepare('SELECT coll, id, data FROM records').all(); db.close();
+        if (all.some(r => r.coll === 'courses' && r.id === id)) { rows = all; used = f; break; }
+      } catch (e) { console.log(`Restore course ${id}: could not read ${f}: ${e.message}`); }
+    }
+    if (!rows) { Core._.audit(S, env, null, 'Start-up job skipped: restore course', id, 'No backup holds this course.'); done[id] = 'no backup'; store.save(S); continue; }
+    const of = coll => rows.filter(r => r.coll === coll).map(r => ({id:r.id, v:JSON.parse(r.data)}));
+    const course = of('courses').find(r => r.id === id).v, mods = of('mods').filter(r => r.v.courseId === id), mids = new Set(mods.map(r => r.id));
+    const H0 = Core.H({...S, roles:S.roles}, null), roleOk = e => !!H0.role(e.role)?.caps?.['mod:submit'];
+    const enrols = of('enrol').map(r => r.v).filter(e => e.courseId === id), learners = enrols.filter(roleOk);
+    if (!learners.length) { Core._.audit(S, env, null, 'Course not restored', course.shortname, `The backup shows no learners in it, so it stays deleted (${used}).`); done[id] = 'no learners'; store.save(S); continue; }
+    const users = new Set(S.users.map(u => u.id)); let ne = 0;
+    S.courses.push({...course, status:'published', visible:true});
+    for (const r of mods) S.mods[r.id] = r.v;
+    for (const e of enrols) if (users.has(e.userId) && !S.enrol.some(x => x.courseId === id && x.userId === e.userId) && !S.enrol.some(x => x.id === e.id)) { S.enrol.push(e); ne++; }
+    for (const g of of('groups').map(r => r.v).filter(g => g.courseId === id)) if (!S.groups.some(x => x.id === g.id)) S.groups.push(g);
+    const bids = new Set();
+    for (const b of of('badges').map(r => r.v).filter(b => b.courseId === id)) if (!S.badges.some(x => x.id === b.id)) { S.badges.push(b); bids.add(b.id); }
+    for (const bi of of('badgeIssued').map(r => r.v).filter(x => bids.has(x.badgeId))) S.badgeIssued.push(bi);
+    for (const k of ['submissions', 'attempts', 'lessonAttempts', 'certIssued', 'choiceAnswers', 'posts', 'glossary', 'wsSubs', 'wsAllocs']) for (const x of of(k).map(r => r.v).filter(x => mids.has(x.cmid))) if (!(S[k] || []).some(y => y.id === x.id)) (S[k] ||= []).push(x);
+    for (const k of ['completion', 'resume', 'extraAttempts']) for (const r of of(k)) { const mid = r.id.slice(r.id.indexOf(':') + 1); if (mids.has(mid) && S[k][r.id] === undefined) S[k][r.id] = r.v; }
+    if (S.site.courseMoves?.[id]) { const m = {...S.site.courseMoves}; delete m[id]; S.site.courseMoves = m; }
+    Core._.audit(S, env, null, 'Course restored from backup', course.shortname, `${course.fullname} (${id}): ${mods.length} activities, ${ne} enrolments (${learners.length} learners in the backup); published and visible; from ${used} (server configuration)`);
+    console.log(`Restored course "${course.fullname}" (${id}) with ${ne} enrolments from ${used}.`);
+    done[id] = Date.now(); store.save(S);
+  }
+}
+/* Once at start-up: two copies of a course, keep one (by id) and drop the other (by exact short name)
+   (server/site-admins.js `keepCourse` [{keep, drop, run}]). Every learner who was in the dropped copy, now or in the
+   earliest backup taken today (data/backups/before-deleting-course-*.db), is enrolled in the kept one with their due
+   date and assignment details; the kept course becomes a published, visible HR course; links to the dropped copy open
+   the kept one; the dropped copy is deleted after a backup (archived if it holds learner records); and the people
+   put back get one email with the link. */
+function keepCourseAtStart(list) {
+  const done = S.site.coursesKept || (S.site.coursesKept = {});
+  const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
+  for (const {keep, drop, run} of list || []) {
+    const key = keep + ' / ' + norm(drop) + (run ? ' #' + run : ''); if (done[key]) continue;
+    const K = S.courses.find(c => c.id === keep), D = S.courses.filter(c => c.id !== keep && norm(c.shortname) === norm(drop));
+    if (!K || D.length > 1) { Core._.audit(S, env, null, 'Start-up job skipped: keep course', `${keep} / ${drop}`, `${K ? 'kept course found' : 'kept course not found'}; ${D.length} courses with short name "${drop}"`); done[key] = Date.now(); store.save(S); continue; }
+    const d = D[0], h = Core.H(S, null), now = Date.now(), changes = [];
+    // who was in the dropped copy: now, and in the earliest backup that holds it
+    const was = new Map();
+    if (d) {
+      for (const e of S.enrol.filter(x => x.courseId === d.id && h.isLearner(d.id, x.userId))) was.set(e.userId, e);
+      const dir = path.join(DATA, 'backups'); let files = []; try { files = fs.readdirSync(dir).filter(f => /^before-deleting-course-.*\.db$/.test(f)).sort(); } catch (e) {}
+      for (const f of files) {
+        try { const db = new DatabaseSync(path.join(dir, f), {readOnly:true}); const rows = db.prepare("SELECT data FROM records WHERE coll = 'enrol'").all(); db.close();
+          const es = rows.map(r => JSON.parse(r.data)).filter(e => e.courseId === d.id && h.role(e.role)?.caps?.['mod:submit']);
+          if (es.length) { for (const e of es) if (!was.has(e.userId)) was.set(e.userId, e); changes.push(`${es.length} found in backup ${f}`); break; }
+        } catch (e) { console.log(`Keep course: could not read ${f}: ${e.message}`); }
+      }
+    }
+    // put them in the kept course
+    const back = [];
+    for (const [uid, e] of was) {
+      const u = h.user(uid); if (!u) continue;
+      let te = S.enrol.find(x => x.courseId === K.id && x.userId === uid);
+      if (te) { if (!h.isLearner(K.id, uid)) continue; } else { te = {id:env.uid('e'), courseId:K.id, userId:uid, role:'student', time:e.time || now}; S.enrol.push(te); back.push(uid); }
+      for (const k of ['due', 'mandatory', 'assignedBy', 'assignedAt', 'source']) if (e[k] !== undefined && te[k] === undefined) te[k] = e[k];
+      te.hr = true; const day = Core.sheetDay(u.doj); if (day) Core._.joinBatches(S, env, K.id, uid, day);
+    }
+    if (!K.hr) { K.hr = true; K.selfenrol = false; Core._.hrCertificate(S, env, K); changes.push('kept course made an HR course'); for (const e of S.enrol) if (e.courseId === K.id && h.isLearner(K.id, e.userId)) e.hr = true; }
+    if ((K.status || 'published') !== 'published') { K.status = 'published'; changes.push('published'); }
+    if (K.visible !== true) { K.visible = true; changes.push('made visible'); }
+    // links: the kept course opens itself; the dropped copy's links open the kept one
+    const moves = {...(S.site.courseMoves || {})}; delete moves[K.id]; for (const [a, b] of Object.entries(moves)) if (b === K.id && a === K.id) delete moves[a];
+    if (d) moves[d.id] = K.id; S.site.courseMoves = moves;
+    // the dropped copy: out of everyone's way
+    let dropped = 'not found';
+    if (d) {
+      S.enrol = S.enrol.filter(x => !(x.courseId === d.id && h.isLearner(d.id, x.userId)));
+      const dir = path.join(DATA, 'backups'); fs.mkdirSync(dir, {recursive:true});
+      const file = path.join(dir, 'before-deleting-course-' + new Date().toISOString().replace(/[:.]/g, '-') + '.db');
+      try { store.db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`); } catch (e) { console.log('Keep course: backup failed: ' + e.message); }
+      const admin = S.users.find(u => u.builtinAdmin && !u.suspended) || S.users.find(u => u.admin && !u.suspended);
+      try { if (!admin) throw new Error('no administrator'); Core._.OPS.deleteCourse(S, Core.H(S, admin.id), {id:d.id}, env); dropped = 'deleted'; }
+      catch (e) { d.status = 'archived'; d.visible = false; d.selfenrol = false; d.hr = false; dropped = 'archived (' + e.message + ')'; }
+    }
+    for (const uid of back) Core._.notifyT(S, env, 'hrMoved', uid, {course:K.fullname, due:(S.enrol.find(x => x.courseId === K.id && x.userId === uid)?.due) ? Core._.fmtD(S.enrol.find(x => x.courseId === K.id && x.userId === uid).due) : 'as before', short:'Use this link for the course'}, 'course', K.id);
+    Core._.audit(S, env, null, 'Course kept, duplicate removed', `${K.shortname} (kept) / ${drop}`, `${back.length} learners put back in ${K.fullname} (${K.id}) and emailed the link; ${changes.join('; ') || 'kept course already open'}; "${drop}" ${dropped} (server configuration)`);
+    console.log(`Kept "${K.shortname}" (${back.length} learners put back); "${drop}" ${dropped}.`);
+    done[key] = now; store.save(S);
   }
 }
 /* Once at start-up: make a course an HR course (server/site-admins.js `makeHR`), by full or short name. Its learners stay
@@ -474,6 +576,8 @@ if (!DEMO) try { addCertificateAtStart(siteConfig.addCertificate); } catch (e) {
 if (!DEMO) try { linkedinFollowUpAtStart(siteConfig.linkedinFollowUp); } catch (e) { console.log('LinkedIn follow-up failed: ' + e.message); }
 if (!DEMO) try { moveHRLearnersAtStart(siteConfig.moveHRLearners); } catch (e) { console.log('Moving HR learners failed: ' + e.message); }
 if (!DEMO) try { deleteCoursesAtStart(siteConfig.deleteCourses); } catch (e) { console.log('Deleting courses failed: ' + e.message); }
+if (!DEMO) try { restoreCoursesAtStart(siteConfig.restoreCourses); } catch (e) { console.log('Restoring courses failed: ' + e.message); }
+if (!DEMO) try { keepCourseAtStart(siteConfig.keepCourse); } catch (e) { console.log('Keep course failed: ' + e.message); }
 if (!DEMO) try { setTeamsAtStart(siteConfig.setTeams); } catch (e) { console.log('Setting teams failed: ' + e.message); }
 if (!DEMO) try { certDesignAtStart(siteConfig.certDesign); } catch (e) { console.log('Certificate design failed: ' + e.message); }
 if (!DEMO) try { addBadgeAtStart(siteConfig.addBadge); } catch (e) { console.log('Adding badges failed: ' + e.message); }
@@ -1115,4 +1219,4 @@ if (require.main === module) {
   const stop = () => { try { store.save(S); } catch (x) {} process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
-module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
+module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
