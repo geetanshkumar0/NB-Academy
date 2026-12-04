@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -2036,6 +2036,17 @@ test('Certificate design per course: Glass (#FB3753 and white) on screen and in 
   S.courses = getState().courses.filter(c => c.id !== 'c_gl');
 });
 
+test('A learner who is also a trainer sees an HR course they are assigned (published and visible); a draft or hidden one stays out of reach', async () => {
+  const S = getState(), hrc = S.courses.find(c => c.hr && c.status === 'published' && c.visible !== false), hr = await login('hema');
+  const rohan = S.users.find(u => u.username === 'rohan'); rohan.personas = ['learner', 'trainer'];
+  assert.equal((await op(hr, 'hrAssign', {cid:hrc.id, people:[{fullname:'Rohan Mehta', email:rohan.email}], again:true})).status, 200);
+  const r = await login('rohan'), see = async () => (await call('GET', '/api/state', null, r)).json.state.courses.some(c => c.id === hrc.id);
+  assert.equal(await see(), true, 'trainer persona does not hide the course');
+  const c = getState().courses.find(x => x.id === hrc.id); c.status = 'draft'; assert.equal(await see(), false, 'a draft is not visible to learners');
+  c.status = 'published'; c.visible = false; assert.equal(await see(), false, 'nor a hidden course'); c.visible = true;
+  getState().enrol = getState().enrol.filter(e => !(e.courseId === hrc.id && e.userId === rohan.id));
+});
+
 test('accounts listed for removal are deleted at start-up, but never a built-in administrator', async () => {
   const S0 = getState(); const admin = S0.users.find(u => u.username === 'admin'), dev = S0.users.find(u => u.username === 'dev');
   const devEnrolments = S0.enrol.filter(e => e.userId === dev.id).length; assert.ok(devEnrolments > 0);
@@ -2183,3 +2194,16 @@ test('setTeams in site-admins.js sets teams by email once; a missing team is add
   [a.department, r.department] = was; S.site.teams = teams0;
 });
 
+
+test('deleteCourses in site-admins.js deletes a course once after a backup; a course with learner records is kept and the audit log says why', async () => {
+  const S = getState(), cat = S.courses[0].catId, now = Date.now();
+  S.courses.push({id:'c_del1', fullname:'Old PoSH', shortname:'DEL-1', catId:cat, summary:'', visible:false, status:'archived', sections:[{id:'s_d1', name:'General', mods:[]}]},
+    {id:'c_del2', fullname:'Old PoSH 2', shortname:'DEL-2', catId:cat, summary:'', visible:false, status:'archived', sections:[{id:'s_d2', name:'General', mods:[]}]});
+  S.enrol.push({id:'e_d2', courseId:'c_del2', userId:'u4', role:'student', time:now, startedAt:now, completedAt:now});
+  deleteCoursesAtStart([{id:'c_del1'}, {id:'c_del2'}, {id:'c_gone'}]);
+  const T = getState(); assert.ok(!T.courses.some(c => c.id === 'c_del1'), 'deleted'); assert.ok(T.courses.some(c => c.id === 'c_del2'), 'kept: has records');
+  assert.ok(T.audit.some(x => x.action === 'Course deleted' && x.target === 'DEL-1')); assert.ok(T.audit.some(x => x.action === 'Start-up job skipped: delete course' && x.target === 'DEL-2'));
+  assert.ok(fs.readdirSync(path.join(process.env.NB_DATA_DIR || path.join(__dirname, '../data'), 'backups')).some(f => f.startsWith('before-deleting-course-')));
+  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /deleteCourses: \[\s*\{id:'c491b49e912ae'/);
+  T.enrol = T.enrol.filter(e => e.courseId !== 'c_del2'); T.courses = T.courses.filter(c => c.id !== 'c_del2');
+});

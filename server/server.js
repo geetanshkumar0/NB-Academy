@@ -271,6 +271,31 @@ function certDesignAtStart(list) {
     done[key] = Date.now(); store.save(S);
   }
 }
+/* Once at start-up: delete courses for good (server/site-admins.js `deleteCourses` [{id, name}]), after a database backup in
+   data/backups/. Same rule as the Delete button: a course holding learner records (started or completed enrolments,
+   attempts, submissions, certificates) is not deleted; the audit log says so. */
+function deleteCoursesAtStart(list) {
+  const done = S.site.coursesDeleted || (S.site.coursesDeleted = {});
+  for (const {id, name} of list || []) {
+    if (!id || done[id]) continue;
+    const c = S.courses.find(x => x.id === id);
+    if (!c) { done[id] = Date.now(); store.save(S); continue; }
+    const admin = S.users.find(u => u.builtinAdmin && !u.suspended) || S.users.find(u => u.admin && !u.suspended);
+    if (!admin) { console.log('Delete course: no administrator account; skipped'); continue; }
+    const dir = path.join(DATA, 'backups'); fs.mkdirSync(dir, {recursive:true});
+    const file = path.join(dir, 'before-deleting-course-' + new Date().toISOString().replace(/[:.]/g, '-') + '.db');
+    try { store.db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`); } catch (e) { console.log('Delete course: backup failed, skipped: ' + e.message); continue; }
+    try {
+      mutate(() => Core._.OPS.deleteCourse(S, Core.H(S, admin.id), {id}, env));
+      Core._.audit(S, env, null, 'Course deleted', c.shortname, `${c.fullname} (${id}), server configuration; backup ${path.basename(file)}`);
+      console.log(`Deleted course "${c.fullname}" (${id}). Backup: ${file}`);
+    } catch (e) {
+      Core._.audit(S, env, null, 'Start-up job skipped: delete course', c.shortname, `${e.message} (${id}${name ? ', ' + name : ''})`);
+      console.log(`Delete course "${c.fullname}" skipped: ${e.message}`);
+    }
+    done[id] = Date.now(); store.save(S);
+  }
+}
 /* Once at start-up: make a course an HR course (server/site-admins.js `makeHR`), by full or short name. Its learners stay
    enrolled with their progress and become HR enrolments (HR Analytics); due dates already passed raise no "missed" alerts. */
 function makeHRAtStart(list) {
@@ -406,6 +431,7 @@ if (!S.site.failedRequeued1) { const n = Core.requeueFailed(S); S.site.failedReq
 if (!DEMO) try { addCertificateAtStart(siteConfig.addCertificate); } catch (e) { console.log('Certificates at start-up failed: ' + e.message); }
 if (!DEMO) try { linkedinFollowUpAtStart(siteConfig.linkedinFollowUp); } catch (e) { console.log('LinkedIn follow-up failed: ' + e.message); }
 if (!DEMO) try { moveHRLearnersAtStart(siteConfig.moveHRLearners); } catch (e) { console.log('Moving HR learners failed: ' + e.message); }
+if (!DEMO) try { deleteCoursesAtStart(siteConfig.deleteCourses); } catch (e) { console.log('Deleting courses failed: ' + e.message); }
 if (!DEMO) try { setTeamsAtStart(siteConfig.setTeams); } catch (e) { console.log('Setting teams failed: ' + e.message); }
 if (!DEMO) try { certDesignAtStart(siteConfig.certDesign); } catch (e) { console.log('Certificate design failed: ' + e.message); }
 if (!DEMO) try { makeHRAtStart(siteConfig.makeHR); } catch (e) { console.log('HR courses at start-up failed: ' + e.message); }
@@ -1045,4 +1071,4 @@ if (require.main === module) {
   const stop = () => { try { store.save(S); } catch (x) {} process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
-module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
+module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};

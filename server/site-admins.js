@@ -236,6 +236,10 @@ module.exports = {
   certDesign: [
     {course:'Google Sheets - Basics', template:'glass'},   // requested 4 Dec 2026: Glass in #FB3753 and white
   ],
+  // Once at start-up: delete a course for good (backup first). Refused, and noted in the audit log, if it holds learner records.
+  deleteCourses: [
+    {id:'c491b49e912ae', name:'PoSH Comprehensive - Employee (old version)'},   // requested 4 Dec 2026; old links open PoSH Comprehensive V2
+  ],
   unenrolLearner: [
     'geetansh.kumar@nobroker.in',     // requested 10 Nov 2026
   ],
