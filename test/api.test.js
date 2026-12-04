@@ -2047,6 +2047,20 @@ test('A learner who is also a trainer sees an HR course they are assigned (publi
   getState().enrol = getState().enrol.filter(e => !(e.courseId === hrc.id && e.userId === rohan.id));
 });
 
+test('Help center: a resolved conversation is archived 24 hours later; the person then starts a fresh one; administrators still see it', async () => {
+  const a = await login('admin'), m = await login('kabir');
+  let r = await op(m, 'supportSend', {text:'Video does not play'}); assert.equal(r.status, 200, JSON.stringify(r.json)); const tid = r.json.result.tid;
+  assert.equal((await op(a, 'supportStatus', {tid, status:'resolved'})).status, 200);
+  const S = getState(), th = S.supportThreads.find(x => x.id === tid); assert.ok(th.resolvedAt);
+  Core.supportTick(S, {now:() => th.resolvedAt + 23 * 3600e3}); assert.equal(th.status, 'resolved', 'not before 24 hours');
+  Core.supportTick(S, {now:() => th.resolvedAt + 24 * 3600e3 + 1}); assert.equal(th.status, 'archived');
+  const meId = S.users.find(u => u.username === 'kabir').id;
+  assert.ok(!Core.supportView(S, Core.H(S, meId)).threads.some(x => x.id === tid), 'gone from the person\'s panel'); assert.ok(Core.supportView(S, Core.H(S, S.users.find(u => u.username === 'admin').id)).threads.some(x => x.id === tid && x.status === 'archived'), 'administrators keep it');
+  r = await op(m, 'supportSend', {text:'Another problem'}); assert.notEqual(r.json.result.tid, tid, 'a new conversation'); assert.equal(getState().supportThreads.find(x => x.id === tid).status, 'archived');
+  assert.equal((await op(a, 'supportStatus', {tid, status:'open'})).status, 200); assert.equal(getState().supportThreads.find(x => x.id === tid).archivedAt, undefined, 'reopen brings it back');
+  const ui = fs.readFileSync(path.join(__dirname, '../public/js/actions-ext.js'), 'utf8'); assert.match(ui, /data-act="helpArchived" data-on="1">Archived \(\$\{nArch\}\)/);
+});
+
 test('accounts listed for removal are deleted at start-up, but never a built-in administrator', async () => {
   const S0 = getState(); const admin = S0.users.find(u => u.username === 'admin'), dev = S0.users.find(u => u.username === 'dev');
   const devEnrolments = S0.enrol.filter(e => e.userId === dev.id).length; assert.ok(devEnrolments > 0);
@@ -2206,4 +2220,11 @@ test('deleteCourses in site-admins.js deletes a course once after a backup; a co
   assert.ok(fs.readdirSync(path.join(process.env.NB_DATA_DIR || path.join(__dirname, '../data'), 'backups')).some(f => f.startsWith('before-deleting-course-')));
   assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /deleteCourses: \[\s*\{id:'c491b49e912ae'/);
   T.enrol = T.enrol.filter(e => e.courseId !== 'c_del2'); T.courses = T.courses.filter(c => c.id !== 'c_del2');
+});
+
+test('SCORM: a package\'s Exit / Complete and exit button no longer closes the tab; it saves and moves on to the next episode', () => {
+  const va = fs.readFileSync(path.join(__dirname, '../public/js/views-activities.js'), 'utf8');
+  assert.match(va, /window\.close = \(\) => document\.getElementById\('scormframe'\) \? exitScorm\(\) : window\._nbClose\(\)/);
+  assert.match(va, /const exitScorm = async \(\) => \{[\s\S]*?await commit\(true\)[\s\S]*?exitPlayer\(\);[\s\S]*?offerNext\(/);
+  assert.match(va, /w\.close = \(\) => exitScorm\(\)/, 'the package\'s own frame too');
 });

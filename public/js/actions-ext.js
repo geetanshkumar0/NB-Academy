@@ -747,11 +747,12 @@ function helpBody() {
   const d = help.data; if (!d) return '<p class="muted" style="padding:16px">Loading…</p>';
   if (!d.agent) return helpThreadHTML(d.threads[0], false);
   const t = help.tid && d.threads.find(x => x.id === help.tid);
-  if (!t) return `<div class="hp-list">${d.threads.length ? d.threads.map(x => { const p = helpWho(x.userId), last = [...d.msgs].reverse().find(m => m.tid === x.id && !m.system), un = (x.lastUser || 0) > (x.readAgent || 0);
-      return `<button class="hp-row ${un ? 'unread' : ''}" data-act="helpPick" data-id="${x.id}"><span class="hp-row-top"><b>${esc(p?.name || 'Someone')}</b>${x.status === 'resolved' ? '<span class="chip">Resolved</span>' : un ? '<span class="chip bad">New</span>' : ''}<span class="muted small">${last ? helpTime(last.time) : ''}</span></span><span class="muted small hp-snip">${esc(last ? (last.from === d.me ? 'You: ' : '') + last.text : '')}</span></button>`; }).join('') : '<p class="muted" style="padding:16px">No help requests yet. When someone writes, it appears here and you get a notification.</p>'}</div>`;
+  const shown = d.threads.filter(x => help.archived ? x.status === 'archived' : x.status !== 'archived'), nArch = d.threads.filter(x => x.status === 'archived').length;
+  if (!t) return `<div class="hp-list">${help.archived ? `<div class="hp-sub"><button class="link" data-act="helpArchived" data-on="">← Open requests</button><span class="muted small">Archived: resolved more than 24 hours ago</span></div>` : ''}${shown.length ? shown.map(x => { const p = helpWho(x.userId), last = [...d.msgs].reverse().find(m => m.tid === x.id && !m.system), un = (x.lastUser || 0) > (x.readAgent || 0);
+      return `<button class="hp-row ${un ? 'unread' : ''}" data-act="helpPick" data-id="${x.id}"><span class="hp-row-top"><b>${esc(p?.name || 'Someone')}</b>${x.status === 'archived' ? '<span class="chip">Archived</span>' : x.status === 'resolved' ? '<span class="chip">Resolved</span>' : un ? '<span class="chip bad">New</span>' : ''}<span class="muted small">${last ? helpTime(last.time) : ''}</span></span><span class="muted small hp-snip">${esc(last ? (last.from === d.me ? 'You: ' : '') + last.text : '')}</span></button>`; }).join('') : `<p class="muted" style="padding:16px">${help.archived ? 'No archived requests.' : d.threads.length ? 'No open requests. Resolved ones are archived after 24 hours.' : 'No help requests yet. When someone writes, it appears here and you get a notification.'}</p>`}${!help.archived && nArch ? `<button class="link small" style="padding:12px 16px" data-act="helpArchived" data-on="1">Archived (${nArch})</button>` : ''}</div>`;
   const p = helpWho(t.userId);
   return `<div class="hp-sub"><button class="link" data-act="helpBack">← All requests</button><span class="small"><b>${esc(p?.name || '')}</b>${p?.email ? ` · ${esc(p.email)}` : ''}${p?.team ? ` · ${esc(p.team)}` : ''}</span>
-    <button class="btn sm ${t.status === 'resolved' ? '' : 'primary'}" data-act="helpStatus" data-id="${t.id}" data-s="${t.status === 'resolved' ? 'open' : 'resolved'}">${t.status === 'resolved' ? 'Reopen' : 'Mark resolved'}</button></div>${helpThreadHTML(t, false)}`;
+    <button class="btn sm ${t.status !== 'open' ? '' : 'primary'}" data-act="helpStatus" data-id="${t.id}" data-s="${t.status !== 'open' ? 'open' : 'resolved'}">${t.status !== 'open' ? 'Reopen' : 'Mark resolved'}</button></div>${helpThreadHTML(t, false)}`;
 }
 function drawHelp() {
   let el = document.getElementById('helppanel');
@@ -832,3 +833,5 @@ document.addEventListener('input', e => {
   if (e.target.id !== 'hrp-q') return; (ui.hrp ||= {q:'', course:'', kind:''}).q = e.target.value; const pos = e.target.selectionStart;
   clearTimeout(ui.hrpT); ui.hrpT = setTimeout(() => { render(); const i = document.getElementById('hrp-q'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }, 250);
 });
+
+Object.assign(A, {helpArchived: d => { help.archived = !!d.on; help.tid = null; drawHelp(); }});

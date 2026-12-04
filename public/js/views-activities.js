@@ -803,6 +803,21 @@ function mountPlayers() {
       GetDiagnostic:c2 => ''
     };
     scormAPI = window.API;
+    /* "Exit" and "Complete and exit" buttons in packages close the window (top.close() or their own frame). Inside NB Academy
+       that would close the learner's whole tab, so instead: save, leave the full-screen player and move on (next activity
+       when this one is done, otherwise back to the course). */
+    const exitScorm = async () => {
+      if (!document.body.contains(f) || f._nbLeaving) return; f._nbLeaving = true;
+      try { await commit(true); } catch (e) {}
+      try { setState(await B.init()); } catch (e) {}
+      exitPlayer();
+      if (h.isDone(S.mods[mid] || m, S.me)) { if (currentModId() !== mid) go('mod', {id:mid}); offerNext(S.mods[mid] || m); }
+      else { toast('Saved. You can continue where you left off.'); go('course', {id:m.courseId}); }
+    };
+    if (!window._nbClose) window._nbClose = window.close.bind(window);
+    window.close = () => document.getElementById('scormframe') ? exitScorm() : window._nbClose();
+    const hook = () => { try { const w = f.contentWindow; w.close = () => exitScorm(); for (let i = 0; i < w.frames.length; i++) try { w.frames[i].close = () => exitScorm(); } catch (e) {} } catch (e) {} };
+    f.addEventListener('load', hook); hook(); setTimeout(hook, 3000);
     /* Some packages only store their place and never ask the LMS to save it (or only when they are closed properly,
        which does not happen when the tab is closed). Save whatever changed every 20 seconds, and when the tab is
        hidden or closed, so the learner always resumes where they were. */

@@ -363,7 +363,7 @@ const SUPPORT_MAX = 2000;
 const supportLists = S => { S.supportThreads ||= []; S.supportMsgs ||= []; };
 function supportView(S, h) {
   supportLists(S); const me = h.meId, agent = h.isAdmin();
-  const threads = S.supportThreads.filter(t => agent || t.userId === me).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  const threads = S.supportThreads.filter(t => agent || (t.userId === me && t.status !== 'archived')).sort((a, b) => (b.updated || 0) - (a.updated || 0));
   const ids = new Set(threads.map(t => t.id)), byT = new Map();
   for (const m of S.supportMsgs) if (ids.has(m.tid)) (byT.get(m.tid) || byT.set(m.tid, []).get(m.tid)).push(m);
   const msgs = [...byT.values()].flatMap(l => l.slice(-300));      // the latest 300 of each conversation
@@ -378,7 +378,7 @@ op('supportSend', (S, h, p, env) => {
   let t;
   if (agent) { t = S.supportThreads.find(x => x.id === p.tid); need(t, 'Conversation not found.', 404); }
   else {
-    t = S.supportThreads.find(x => x.userId === me);
+    t = S.supportThreads.find(x => x.userId === me && x.status !== 'archived'); // an archived conversation stays closed: writing again starts a new one
     if (!t) { t = {id:env.uid('st'), userId:me, status:'open', created:now, updated:now}; S.supportThreads.push(t); }
   }
   const firstUnread = agent ? !((t.lastAgent || 0) > (t.readUser || 0)) : !((t.lastUser || 0) > (t.readAgent || 0));
@@ -400,10 +400,19 @@ op('supportRead', (S, h, p, env) => {
 });
 op('supportStatus', (S, h, p, env) => {
   supportLists(S); need(h.isAdmin(), 'Only administrators can resolve help requests.'); const t = S.supportThreads.find(x => x.id === p.tid); need(t, 'Conversation not found.', 404);
-  t.status = p.status === 'open' ? 'open' : 'resolved'; t.updated = env.now();
+  t.status = p.status === 'open' ? 'open' : 'resolved'; t.updated = env.now(); if (t.status === 'resolved') t.resolvedAt = env.now(); else { delete t.resolvedAt; delete t.archivedAt; }
   S.supportMsgs.push({id:env.uid('sm'), tid:t.id, from:h.meId, text:t.status === 'resolved' ? 'Marked as resolved' : 'Reopened', time:env.now(), system:true});
   return {status:t.status};
 });
+/* Resolved conversations are archived 24 hours after an administrator marked them resolved (scheduler, every 5 minutes).
+   Administrators still find them under "Archived"; the person starts a fresh conversation when they write again. */
+const SUPPORT_ARCHIVE_MS = 24 * 3600e3;
+function supportTick(S, env) {
+  supportLists(S); const now = env.now(); let n = 0;
+  for (const t of S.supportThreads) if (t.status === 'resolved' && now - (t.resolvedAt || t.updated || 0) >= SUPPORT_ARCHIVE_MS) { t.status = 'archived'; t.archivedAt = now; n++; }
+  return n;
+}
+Core.supportTick = supportTick;
 Core.supportView = supportView;
 /* Scheduler part: reminders, missed deadlines, end of access for temporary accounts */
 function hrTick(S, env) {
@@ -876,7 +885,7 @@ op('verifyAudit', (S, h) => { need(h.has('audit:view'), 'You cannot view the aud
 
 /* ---------------- Scheduler: reminders, overdue locks, recertification, live sessions ---------------- */
 function tick(S, env) {
-  const now = env.now(); let n = hrTick(S, env);
+  const now = env.now(); let n = hrTick(S, env); supportTick(S, env);
   const days = (S.site.reminders || [7, 3, 1]).slice().sort((a, b) => b - a);
   for (const e of S.enrol) {
     if (e.hr) continue; // HR courses have their own reminders and deadline handling (hrTick)
