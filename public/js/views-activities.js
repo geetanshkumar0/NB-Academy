@@ -541,6 +541,7 @@ function hrCertificateHTML(c, iss, who) {
   return `<div class="hrcert">${art}<div class="hrc-text"><h2>Certificate of Completion</h2><b class="hrc-big">${esc(fullname(who))}</b><span>has successfully completed</span><b class="hrc-big">${esc(c.fullname)}</b><span>on</span><b class="hrc-big">${esc(C.hrCertDate(iss.time))}</b></div>
     <span class="hrc-code">Certificate code ${esc(iss.code)}${url ? ` · verify at ${esc(url)}` : ''}</span></div>`;
 }
+const LI_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg>';
 function certificateHTML(m, c, iss, who) {
   if (c.hr) return hrCertificateHTML(c, iss, who);
   const cs = S.site.cert || {}, url = B.server ? `${location.origin}/cert/${iss.code}` : '';
@@ -555,7 +556,7 @@ BODIES.certificate = (m, c) => {
   if (h.isLearner(c.id)) {
     const iss = S.certIssued.filter(x => x.cmid === m.id && x.userId === S.me && !x.archived)[0];
     const prev = S.certIssued.filter(x => x.cmid === m.id && x.userId === S.me && x.archived).sort((a, b) => b.time - a.time)[0];
-    if (iss) html += `${certificateHTML(m, c, iss, me())}<div class="row noprint" style="justify-content:center;margin-top:16px">${B.server ? `<a class="btn primary" href="${B.certPdfUrl(iss.code)}" target="_blank" rel="noopener">Download PDF</a>` : ''}<span class="muted small">Anyone can check it with the code on the ${esc(S.site.name)} verification page.</span></div>`;
+    if (iss) html += `${certificateHTML(m, c, iss, me())}<div class="row noprint" style="justify-content:center;margin-top:16px">${B.server ? `<a class="btn primary" href="${B.certPdfUrl(iss.code)}" target="_blank" rel="noopener">Download PDF</a>` : ''}<a class="btn linkedin" href="${esc(C.linkedinUrl(S, iss, c.fullname))}" target="_blank" rel="noopener">${LI_ICON}Add to LinkedIn</a><span class="muted small">Anyone can check it with the code on the ${esc(S.site.name)} verification page.</span></div>`;
     else { const why = h.certEligible(m, S.me), prog = h.progress(c.id, S.me), tot = h.courseTotal(c.id, S.me);
       const fb = h.courseMods(c.id).filter(x => x.type === 'feedback' && x.visible);
       html += `${prev ? `<div class="card" style="margin-bottom:14px;background:var(--warn-soft);border-color:transparent"><b>Recertification in progress.</b> Your previous certificate (${esc(prev.code)}) ${prev.expires > now() ? `is valid until ${fmtDateOnly(prev.expires)}` : `expired on ${fmtDateOnly(prev.expires)}`}. Complete the course again to renew it.</div>` : ''}

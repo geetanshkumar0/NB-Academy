@@ -795,6 +795,7 @@ function emailLayout(S, key, subject, text, v) {
   const [hello, ...body] = /^(hi|hello|dear|congratulations)\b/i.test(paras[0] || '') ? paras : ['', ...paras];
   const P = (x, style) => `<p style="margin:0 0 20px; font-size:17px; line-height:1.65; color:#334155;${style || ''}">${escHtml(x).replace(/\n/g, '<br>').replace(/(https?:\/\/[^\s<]+)/g, `<a href="$1" style="color:${p.brand}; text-decoration:none;">$1</a>`)}</p>`;
   const button = link ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" style="margin:6px auto 30px;"><tr><td align="center" bgcolor="${p.brand}" style="border-radius:8px;"><a href="${escHtml(link)}" target="_blank" style="display:inline-block; padding:18px 36px; font-size:19px; line-height:1.2; font-weight:700; color:#ffffff; text-decoration:none; border-radius:8px; white-space:nowrap;">${escHtml(CTA[key] || 'Open ' + S.site.name)}&nbsp;&nbsp;&rarr;</a></td></tr></table>
+${v.linkedin ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" style="margin:-14px auto 30px;"><tr><td align="center" bgcolor="#0A66C2" style="border-radius:8px;"><a href="${escHtml(v.linkedin)}" target="_blank" style="display:inline-block; padding:14px 30px; font-size:16px; font-weight:bold; color:#ffffff; text-decoration:none; border-radius:8px;">Add to LinkedIn profile</a></td></tr></table>` : ''}
     <p style="margin:0 0 8px; font-size:15px; line-height:1.6; color:#475569;">If the button doesn&rsquo;t work, copy and paste the following link into your browser:</p>
     <p style="margin:0 0 30px; font-size:15px; line-height:1.6; word-break:break-all;"><a href="${escHtml(link)}" target="_blank" style="color:${p.brand}; text-decoration:none;">${escHtml(link)}</a></p>` : '';
   const signed = body.length && /^best regards/i.test(body[body.length - 1]);
@@ -819,7 +820,8 @@ function renderEmail(S, key, vars) {
   const own = t.html !== undefined ? t.html : DEFAULT_TEMPLATES[key]?.html;
   const pal = emailPalette(S), icons = {iconWelcome:emailIconUrl('welcome', pal.brand), iconUser:emailIconUrl('user', pal.brand), iconClock:emailIconUrl('clock', pal.brand), iconHeader:emailIconUrl(HEADER_ICON[key] || 'header-mail', pal.brand)};
   const html = own ? fillHtml(own, {...v, ...pal, ...icons, year:new Date().getFullYear()}) : emailLayout(S, key, subject, fixLinks(text), v);
-  return {subject, text:fixLinks(text), html:fixLinks(html)};
+  const plain = v.linkedin && !text.includes(v.linkedin) ? text + `\n\nAdd it to your LinkedIn profile: ${v.linkedin}` : text;
+  return {subject, text:fixLinks(plain), html:fixLinks(html)};
 }
 function notifyT(S, env, key, userId, vars, go, gid) {
   const u = S.users.find(x => x.id === userId); if (!u || u.suspended) return;
@@ -888,11 +890,20 @@ function hrCertificate(S, env, c) {
   S.mods[id] = {id, courseId:c.id, type:'certificate', name:'Certificate of completion', intro:'Issued automatically when you complete this course.', visible:true, requireCompletion:true, autoIssue:true, validityDays:0};
   sec.mods.push(id);
 }
+/* LinkedIn "Add to profile" link for an issued certificate (LinkedIn's documented add-certification address).
+   With a LinkedIn company ID (Branding and certificates) the certificate shows the company's page and logo. */
+function linkedinUrl(S, cert, courseName) {
+  const d = new Date(cert.time), x = cert.expires ? new Date(cert.expires) : null, cs = S.site.cert || {}, base = normSiteUrl(S.site.url || '');
+  const q = {startTask:'CERTIFICATION_NAME', name:courseName || 'Certificate of completion'};
+  if (/^\d{3,15}$/.test(String(cs.linkedinOrgId || ''))) q.organizationId = cs.linkedinOrgId; else q.organizationName = S.site.name || 'NB Academy';
+  Object.assign(q, {issueYear:d.getFullYear(), issueMonth:d.getMonth() + 1}, x ? {expirationYear:x.getFullYear(), expirationMonth:x.getMonth() + 1} : {}, base ? {certUrl:`${base}/cert/${cert.code}`} : {}, {certId:cert.code});
+  return 'https://www.linkedin.com/profile/add?' + Object.entries(q).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
+}
 function issueCert(S, env, h, m, uid) {
   const code = (env.uid('') + env.uid('')).replace(/[^a-z0-9]/gi, '').slice(0, 10).toUpperCase();
   const t = env.now(), expires = m.validityDays ? t + m.validityDays * D : null;
   const c = {id:env.uid('ci'), cmid:m.id, userId:uid, code, time:t, expires, grade:h.courseTotal(m.courseId, uid)}; S.certIssued.push(c);
-  notifyT(S, env, 'certificate', uid, {course:h.course(m.courseId)?.fullname, code, expiry:expires ? ` It is valid until ${fmtD(expires)}.` : '', short:h.course(m.courseId)?.fullname}, 'mod', m.id);
+  notifyT(S, env, 'certificate', uid, {course:h.course(m.courseId)?.fullname, code, expiry:expires ? ` It is valid until ${fmtD(expires)}.` : '', short:h.course(m.courseId)?.fullname, linkedin:linkedinUrl(S, c, h.course(m.courseId)?.fullname)}, 'mod', m.id);
   log(S, env, uid, `Certificate issued: ${code}`, m.courseId);
   return c;
 }
@@ -2023,5 +2034,5 @@ function canReadFile(S, meId, fileId) {
 
 return {VERSION, TYPES, MANUAL, QTYPES, WS_PHASES, CAPS, BUILTIN_ROLES, ARRAYS, MAPS, H, seed, emptyState, defaultSite, OPS, run, login, authenticate, mfaRequired, view, canReadFile, modAccess, mayDownloadFile, DOC_SECONDS,
   gradeQ, correctText, reviewOf, parseCSV, csvGrid, sheetDay, dayText, joinBatches, fixLinks, HR_CERT_ART, hrCertDate, validateUserRows, backupCourse, OpError, clone, sha256, verifyAudit, DEFAULT_TEMPLATES, TEMPLATE_VARS, fill, linkTo, fmtD, renderEmail, emailPalette,
-  DEFAULT_PASSWORD, USERNAME_RE, sameName, findUser, TEAMS, teamsOf, normTeam, tidyData, normSiteUrl, personName, fullNameOf, parseQuestionRows, liveWhere, liveEnd, emailIcon:EI.iconPng, EMAIL_ICONS:EI.NAMES, setEmailIconUrl:fn => { emailIconUrl = fn; }, _:{hrCertificate, checkBadges, emailLayoutFor:(S, subject, text) => emailLayout(S, '', subject, text, {}), OPS, op, need, req, str, D, notify, notifyT, queueEmail, log, audit, checkBadges, issueCert, checkPassword, modOf, courseOf, mustView, mustSeeMod, mustLearn, cleanFiles, makeToken, useToken, welcomeUser, assignCourse, applyRules, VIEW_HOOKS, SEED_HOOKS}};
+  DEFAULT_PASSWORD, USERNAME_RE, sameName, findUser, TEAMS, teamsOf, normTeam, tidyData, normSiteUrl, linkedinUrl, personName, fullNameOf, parseQuestionRows, liveWhere, liveEnd, emailIcon:EI.iconPng, EMAIL_ICONS:EI.NAMES, setEmailIconUrl:fn => { emailIconUrl = fn; }, _:{hrCertificate, checkBadges, emailLayoutFor:(S, subject, text) => emailLayout(S, '', subject, text, {}), OPS, op, need, req, str, D, notify, notifyT, queueEmail, log, audit, checkBadges, issueCert, checkPassword, modOf, courseOf, mustView, mustSeeMod, mustLearn, cleanFiles, makeToken, useToken, welcomeUser, assignCourse, applyRules, VIEW_HOOKS, SEED_HOOKS}};
 });

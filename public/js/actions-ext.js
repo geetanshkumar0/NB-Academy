@@ -165,7 +165,7 @@ Object.assign(F, {
     const a = S.attempts.find(x => x.id === d.aid), left = a ? Object.values(a.review || {}).filter(x => x.pending).length : 0;
     toast(left ? `Mark saved. ${left} more answer${left === 1 ? '' : 's'} to grade in this attempt.` : 'Mark saved. This attempt is fully graded.'); },
   publish: async (d, f) => { const r = await act('publishCourse', {cid:d.cid, notes:d.notes, mode:d.mode || 'keep'}, null); if (r !== FAIL) toast(`Published version ${r.version}${r.restarted ? `. ${r.restarted} learners restarted.` : ''}`); },
-  branding: (d) => act('saveBranding', {primary:d.primary, accent:d.accent, logo:d.logo || undefined, cert:{template:d.template, signatureName:d.signatureName, signatureTitle:d.signatureTitle, body:d.body}}, 'Branding saved'),
+  branding: (d) => act('saveBranding', {primary:d.primary, accent:d.accent, logo:d.logo || undefined, cert:{template:d.template, signatureName:d.signatureName, signatureTitle:d.signatureTitle, body:d.body, linkedinOrgId:d.linkedinOrgId}}, 'Branding saved'),
   security: (d, f) => act('saveSecurity', {...d, upper:checked(f, 'upper'), lower:checked(f, 'lower'), digit:checked(f, 'digit'), special:checked(f, 'special')}, 'Security settings saved'),
   integration: (d, f) => act('saveIntegration', {...d, enabled:checked(f, 'enabled'), secure:checked(f, 'secure'), autoCreate:checked(f, 'autoCreate')}, 'Settings saved'),
   template: (d, f) => act('saveTemplate', {...d, email:checked(f, 'email'), inapp:checked(f, 'inapp')}, 'Template saved'),

@@ -1945,6 +1945,30 @@ test('Live dashboard: administrators see who is online, where, and what was just
   const ui = fs.readFileSync(path.join(__dirname, '../public/js/views-admin.js'), 'utf8'); assert.match(ui, /\['live', 'Live dashboard', 'site:config'\]/); assert.match(ui, /ui\.liveTimer = setTimeout\(liveLoad, 10e3\)/);
 });
 
+test('Certificate issued: email with an Add to LinkedIn button (and link in the text); the activity page has the button; optional LinkedIn company ID', async () => {
+  const S = getState(), cat = S.courses[0].catId, now = Date.now();
+  S.mods.m_li1 = {id:'m_li1', courseId:'c_li', type:'page', name:'Intro', visible:true, content:'x'};
+  S.courses.push({id:'c_li', fullname:'Sheets & Charts', shortname:'LI-test', catId:cat, summary:'', visible:true, sections:[{id:'s_li', name:'General', mods:['m_li1']}]});
+  S.enrol.push({id:'e_li1', courseId:'c_li', userId:'u4', role:'student', time:now}); S.completion['u4:m_li1'] = now;
+  const before = S.outbox.length; addCertificateAtStart(['LI-test']);
+  const cert = S.certIssued.find(x => x.userId === 'u4' && S.mods[x.cmid]?.courseId === 'c_li'); assert.ok(cert);
+  const mail = S.outbox.slice(before).find(m => m.key === 'certificate' && m.userId === 'u4'); assert.ok(mail, 'certificate email queued');
+  const url = Core.linkedinUrl(S, cert, 'Sheets & Charts'), q = new URL(url).searchParams;
+  assert.equal(new URL(url).origin + new URL(url).pathname, 'https://www.linkedin.com/profile/add');
+  assert.equal(q.get('startTask'), 'CERTIFICATION_NAME'); assert.equal(q.get('name'), 'Sheets & Charts'); assert.equal(q.get('certId'), cert.code);
+  assert.equal(q.get('organizationName'), S.site.name); assert.equal(Number(q.get('issueYear')), new Date(cert.time).getFullYear());
+  assert.ok(mail.html.includes('Add to LinkedIn profile') && mail.html.includes(url.replace(/&/g, '&amp;')), 'button in the email');
+  assert.ok(mail.body.includes('Add it to your LinkedIn profile: ' + url), 'link in the plain text');
+  const a = await login('admin');
+  assert.equal((await call('POST', '/api/op', {op:'saveBranding', payload:{cert:{template:'classic', linkedinOrgId:'abc'}}}, a)).status, 400);
+  assert.equal((await call('POST', '/api/op', {op:'saveBranding', payload:{cert:{template:'classic', linkedinOrgId:'12345678'}}}, a)).status, 200);
+  const q2 = new URL(Core.linkedinUrl(getState(), cert, 'X')).searchParams; assert.equal(q2.get('organizationId'), '12345678'); assert.equal(q2.get('organizationName'), null);
+  getState().site.cert.linkedinOrgId = '';
+  assert.match(fs.readFileSync(path.join(__dirname, '../public/js/views-activities.js'), 'utf8'), /class="btn linkedin" href="\$\{esc\(C\.linkedinUrl\(S, iss, c\.fullname\)\)\}"/);
+  S.certIssued = S.certIssued.filter(x => x.id !== cert.id); delete S.completion['u4:m_li1'];
+  S.enrol = S.enrol.filter(e => e.courseId !== 'c_li'); S.courses = S.courses.filter(x => x.id !== 'c_li'); delete S.mods.m_li1; delete S.mods[cert.cmid];
+});
+
 test('accounts listed for removal are deleted at start-up, but never a built-in administrator', async () => {
   const S0 = getState(); const admin = S0.users.find(u => u.username === 'admin'), dev = S0.users.find(u => u.username === 'dev');
   const devEnrolments = S0.enrol.filter(e => e.userId === dev.id).length; assert.ok(devEnrolments > 0);
@@ -2044,3 +2068,4 @@ test('addCertificate in site-admins.js adds an automatic certificate once; learn
   S.certIssued = S.certIssued.filter(x => x.cmid !== certs[0]); delete S.completion['u4:m_gs1'];
   S.enrol = S.enrol.filter(e => e.courseId !== 'c_gs'); S.courses = S.courses.filter(x => x.id !== 'c_gs'); delete S.mods.m_gs1; delete S.mods[certs[0]];
 });
+
