@@ -176,17 +176,17 @@ VIEWS.mycourses = (p) => {
     return `${phead([['My courses']], mode === 'trainer' ? 'Courses I deliver' : 'Courses')}<div class="spread" style="margin-bottom:18px"><span class="muted small">${cs.length} courses</span><input type="search" id="msearch" data-filter="#mcards" placeholder="Search courses" aria-label="Search courses" style="max-width:260px"></div>
       <div class="cgridcards" id="mcards">${cs.map(c => courseCard(c)).join('') || '<div class="empty">No courses are tagged to you yet.</div>'}</div>`;
   }
-  const tab = p.tab || 'assigned', mine = myAssignments();
-  const T = [['assigned', 'Assigned', 'notstarted'], ['progress', 'In progress', 'inprogress'], ['done', 'Completed', 'completed'], ['overdue', 'Overdue', 'overdue'], ['library', 'Course library', null]];
+  const tab = p.tab || 'all', mine = myAssignments();
+  const T = [['all', 'All', 'all'], ['assigned', 'Assigned', 'notstarted'], ['progress', 'In progress', 'inprogress'], ['done', 'Completed', 'completed'], ['overdue', 'Overdue', 'overdue'], ['library', 'Course library', null]];
   let body;
   if (tab === 'library') body = libraryHTML();
   else {
-    const st = T.find(x => x[0] === tab)[2]; const list = mine.filter(x => x.st === st).sort((a, b) => (a.e.due || 9e15) - (b.e.due || 9e15));
-    const empty = {notstarted:'No new assignments. Training pushed to you by a trainer or administrator appears here.', inprogress:'Nothing in progress. Open an assigned course to start it.', completed:'No completed courses yet.', overdue:'Nothing overdue. Well done.'}[st];
+    const st = T.find(x => x[0] === tab)[2]; const list = mine.filter(x => st === 'all' || x.st === st).sort((a, b) => (st === 'all' ? ({overdue:0, inprogress:1, notstarted:2, completed:3}[a.st] ?? 4) - ({overdue:0, inprogress:1, notstarted:2, completed:3}[b.st] ?? 4) : 0) || (a.e.due || 9e15) - (b.e.due || 9e15));
+    const empty = {all:'No courses assigned to you yet. Training pushed to you by a trainer, HR or an administrator appears here.', notstarted:'No new assignments. Training pushed to you by a trainer or administrator appears here.', inprogress:'Nothing in progress. Open an assigned course to start it.', completed:'No completed courses yet.', overdue:'Nothing overdue. Well done.'}[st];
     body = st === 'completed' ? completedTable(list) : `<div class="cgridcards" id="mcards">${list.map(x => courseCard(x.c)).join('') || `<div class="empty">${empty}</div>`}</div>`;
   }
   return `${phead([['My learning']], 'My learning')}
-    <nav class="tabs" aria-label="My learning">${T.map(([k, l, st]) => `<button class="tab ${k === tab ? 'on' : ''}" data-go="mycourses" data-tab="${k}">${l}${st ? ` <span class="chip ${st === 'overdue' && mine.some(x => x.st === 'overdue') ? 'bad' : ''}">${mine.filter(x => x.st === st).length}</span>` : ''}</button>`).join('')}</nav>${body}`;
+    <nav class="tabs" aria-label="My learning">${T.map(([k, l, st]) => `<button class="tab ${k === tab ? 'on' : ''}" data-go="mycourses" data-tab="${k}">${l}${st ? ` <span class="chip ${st === 'overdue' && mine.some(x => x.st === 'overdue') ? 'bad' : ''}">${st === 'all' ? mine.length : mine.filter(x => x.st === st).length}</span>` : ''}</button>`).join('')}</nav>${body}`;
 };
 function completedTable(list) {
   if (!list.length) return '<div class="card empty">No completed courses yet.</div>';

@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -2061,6 +2061,32 @@ test('Help center: a resolved conversation is archived 24 hours later; the perso
   const ui = fs.readFileSync(path.join(__dirname, '../public/js/actions-ext.js'), 'utf8'); assert.match(ui, /data-act="helpArchived" data-on="1">Archived \(\$\{nArch\}\)/);
 });
 
+test('addBadge in site-admins.js: "PoSH Certified" (design A) earned on course completion; people who already completed get it; designs can be chosen in the badge editor', async () => {
+  const S = getState(), cat = S.courses[0].catId, now = Date.now();
+  S.mods.m_pb1 = {id:'m_pb1', courseId:'c_pb', type:'page', name:'Episode 1', visible:true, content:'x'};
+  S.courses.push({id:'c_pb', fullname:'PoSH (2026)', shortname:'PoSH Comprehensive V2', catId:cat, summary:'', visible:true, status:'published', sections:[{id:'s_pb', name:'General', mods:['m_pb1']}]},
+    {id:'c_pbx', fullname:'PoSH Comprehensive V2', shortname:'OLD-PB', catId:cat, summary:'', visible:false, status:'archived', sections:[{id:'s_pbx', name:'General', mods:[]}]});
+  S.enrol.push({id:'e_pb1', courseId:'c_pb', userId:'u4', role:'student', time:now}, {id:'e_pb2', courseId:'c_pb', userId:'u5', role:'student', time:now});
+  S.completion['u4:m_pb1'] = now;
+  addBadgeAtStart([{course:'PoSH Comprehensive V2', name:'PoSH Certified', art:'posh-certified'}]);
+  const b = S.badges.find(x => x.courseId === 'c_pb' && x.name === 'PoSH Certified'); assert.ok(b, 'on the live course, not the archived one');
+  assert.equal(b.art, 'posh-certified'); assert.equal(b.criteria.type, 'course');
+  assert.ok(S.badgeIssued.some(i => i.badgeId === b.id && i.userId === 'u4'), 'already completed: awarded'); assert.ok(!S.badgeIssued.some(i => i.badgeId === b.id && i.userId === 'u5'));
+  S.completion['u5:m_pb1'] = now; Core._.checkBadges(S, {now:() => now, uid:p => p + Math.random().toString(36).slice(2, 8)}, 'u5', 'c_pb');
+  assert.ok(S.badgeIssued.some(i => i.badgeId === b.id && i.userId === 'u5'), 'awarded on completion from now on');
+  addBadgeAtStart([{course:'PoSH Comprehensive V2', name:'PoSH Certified', art:'posh-certified'}]); assert.equal(S.badges.filter(x => x.courseId === 'c_pb').length, 1, 'once');
+  const a = await login('admin');
+  let r = await op(a, 'saveBadge', {cid:'c1', name:'Art test', color:'#FB3753', art:'posh-certified', criteria:{type:'manual'}}); assert.equal(r.status, 200);
+  assert.equal(getState().badges.find(x => x.id === r.json.result.id).art, 'posh-certified');
+  await op(a, 'saveBadge', {cid:'c1', bid:r.json.result.id, name:'Art test', color:'#FB3753', art:'nope', criteria:{type:'manual'}}); assert.equal(getState().badges.find(x => x.id === r.json.result.id).art, undefined);
+  await op(a, 'deleteBadge', {bid:r.json.result.id});
+  const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  assert.match(read('public/js/base.js'), /'posh-certified':\{label:'PoSH Certified rosette'/); assert.match(read('public/js/actions.js'), /name="art" value="\$\{k\}"/);
+  assert.match(read('server/site-admins.js'), /\{course:'PoSH Comprehensive V2', name:'PoSH Certified', art:'posh-certified'/);
+  const T = getState(); T.badgeIssued = T.badgeIssued.filter(i => i.badgeId !== b.id); T.badges = T.badges.filter(x => x.id !== b.id); T.enrol = T.enrol.filter(e => e.courseId !== 'c_pb');
+  T.courses = T.courses.filter(c => !['c_pb', 'c_pbx'].includes(c.id)); delete T.mods.m_pb1; delete T.completion['u4:m_pb1']; delete T.completion['u5:m_pb1'];
+});
+
 test('accounts listed for removal are deleted at start-up, but never a built-in administrator', async () => {
   const S0 = getState(); const admin = S0.users.find(u => u.username === 'admin'), dev = S0.users.find(u => u.username === 'dev');
   const devEnrolments = S0.enrol.filter(e => e.userId === dev.id).length; assert.ok(devEnrolments > 0);
@@ -2227,4 +2253,10 @@ test('SCORM: a package\'s Exit / Complete and exit button no longer closes the t
   assert.match(va, /window\.close = \(\) => document\.getElementById\('scormframe'\) \? exitScorm\(\) : window\._nbClose\(\)/);
   assert.match(va, /const exitScorm = async \(\) => \{[\s\S]*?await commit\(true\)[\s\S]*?exitPlayer\(\);[\s\S]*?offerNext\(/);
   assert.match(va, /w\.close = \(\) => exitScorm\(\)/, 'the package\'s own frame too');
+});
+
+test('My learning opens on "All": every assigned course together (HR courses included), overdue and in progress first', () => {
+  const js = fs.readFileSync(path.join(__dirname, '../public/js/views-main.js'), 'utf8');
+  assert.match(js, /const tab = p\.tab \|\| 'all', mine = myAssignments\(\);\n  const T = \[\['all', 'All', 'all'\]/);
+  assert.match(js, /function myAssignments\(\) \{ return S\.enrol\.filter\(e => e\.userId === S\.me && h\.isLearner\(e\.courseId\) && h\.course\(e\.courseId\)\)/, 'no HR filter');
 });

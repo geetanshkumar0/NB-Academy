@@ -296,6 +296,29 @@ function deleteCoursesAtStart(list) {
     done[id] = Date.now(); store.save(S);
   }
 }
+/* Once at start-up: add a badge to a course (server/site-admins.js `addBadge` [{course, name, description, art, color}]),
+   earned by completing the whole course; everyone who has already completed it gets it straight away. The course is found
+   by exact short name, else full name, among courses that are not archived. */
+function addBadgeAtStart(list) {
+  const done = S.site.badgesAdded || (S.site.badgesAdded = {});
+  const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
+  for (const b0 of list || []) {
+    const key = norm(b0.course) + ' / ' + norm(b0.name); if (done[key]) continue;
+    const live = S.courses.filter(c => c.status !== 'archived');
+    let found = live.filter(c => norm(c.shortname) === norm(b0.course)); if (!found.length) found = live.filter(c => norm(c.fullname) === norm(b0.course));
+    if (found.length !== 1) { console.log(`Badge "${b0.name}": ${found.length} courses match "${b0.course}"; skipped (tried again at the next start)`); continue; }
+    const c = found[0], h = Core.H(S, null);
+    let b = S.badges.find(x => x.courseId === c.id && norm(x.name) === norm(b0.name));
+    if (!b) { b = {id:env.uid('b'), courseId:c.id, created:Date.now()}; S.badges.push(b); }
+    Object.assign(b, {name:b0.name, description:b0.description || '', color:b0.color || '#FB3753', criteria:{type:'course', mods:[]}}, Core._.BADGE_ARTS.includes(b0.art) ? {art:b0.art} : {});
+    const before = S.badgeIssued.filter(i => i.badgeId === b.id).length;
+    for (const e of S.enrol.filter(x => x.courseId === c.id && h.isLearner(c.id, x.userId))) Core._.checkBadges(S, env, e.userId, c.id);
+    const n = S.badgeIssued.filter(i => i.badgeId === b.id).length - before;
+    Core._.audit(S, env, null, 'Badge added', c.shortname, `${b.name}: earned on course completion; ${n} awarded to people who had already completed (server configuration)`);
+    console.log(`Badge "${b.name}" in "${c.fullname}": ${n} awarded.`);
+    done[key] = Date.now(); store.save(S);
+  }
+}
 /* Once at start-up: make a course an HR course (server/site-admins.js `makeHR`), by full or short name. Its learners stay
    enrolled with their progress and become HR enrolments (HR Analytics); due dates already passed raise no "missed" alerts. */
 function makeHRAtStart(list) {
@@ -434,6 +457,7 @@ if (!DEMO) try { moveHRLearnersAtStart(siteConfig.moveHRLearners); } catch (e) {
 if (!DEMO) try { deleteCoursesAtStart(siteConfig.deleteCourses); } catch (e) { console.log('Deleting courses failed: ' + e.message); }
 if (!DEMO) try { setTeamsAtStart(siteConfig.setTeams); } catch (e) { console.log('Setting teams failed: ' + e.message); }
 if (!DEMO) try { certDesignAtStart(siteConfig.certDesign); } catch (e) { console.log('Certificate design failed: ' + e.message); }
+if (!DEMO) try { addBadgeAtStart(siteConfig.addBadge); } catch (e) { console.log('Adding badges failed: ' + e.message); }
 if (!DEMO) try { makeHRAtStart(siteConfig.makeHR); } catch (e) { console.log('HR courses at start-up failed: ' + e.message); }
 if (!DEMO) try { setDueAtStart(siteConfig.setDue); } catch (e) { console.log('Due dates at start-up failed: ' + e.message); }
 if (!DEMO) try { mergeCoursesAtStart(siteConfig.mergeCourses); } catch (e) { console.log('Move learners at start-up failed: ' + e.message); }
@@ -1071,4 +1095,4 @@ if (require.main === module) {
   const stop = () => { try { store.save(S); } catch (x) {} process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
-module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
+module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};

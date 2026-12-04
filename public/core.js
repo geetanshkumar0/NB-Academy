@@ -887,6 +887,7 @@ function checkBadges(S, env, uid, cid) {
   }
 }
 
+const BADGE_ARTS = ['posh-certified']; // artwork drawn in public/js/base.js (BADGE_ART)
 const CERT_TEMPLATES = ['classic', 'modern', 'minimal', 'glass'];
 /* Every HR course issues a certificate on completion: add a certificate activity at the end if it has none */
 function hrCertificate(S, env, c) {
@@ -1750,6 +1751,7 @@ op('saveBadge', (S, h, p, env) => {
   let b = p.bid ? S.badges.find(x => x.id === p.bid && x.courseId === c.id) : null;
   if (!b) { b = {id:env.uid('b'), courseId:c.id, created:env.now()}; S.badges.push(b); }
   Object.assign(b, {name:req(p.name, 'Badge name', 80), description:str(p.description, 500), color:/^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '#FB3753', criteria:{type:crit.type, mods}});
+  if (p.art !== undefined) { if (BADGE_ARTS.includes(p.art)) b.art = p.art; else delete b.art; }
   h.students(c.id).forEach(s => checkBadges(S, env, s.id, c.id));
   return {id:b.id};
 });
@@ -2040,5 +2042,5 @@ function canReadFile(S, meId, fileId) {
 
 return {VERSION, TYPES, MANUAL, QTYPES, WS_PHASES, CAPS, BUILTIN_ROLES, ARRAYS, MAPS, H, seed, emptyState, defaultSite, OPS, run, login, authenticate, mfaRequired, view, canReadFile, modAccess, mayDownloadFile, DOC_SECONDS,
   gradeQ, correctText, reviewOf, parseCSV, csvGrid, sheetDay, dayText, joinBatches, fixLinks, HR_CERT_ART, hrCertDate, validateUserRows, backupCourse, OpError, clone, sha256, verifyAudit, DEFAULT_TEMPLATES, TEMPLATE_VARS, fill, linkTo, fmtD, renderEmail, emailPalette,
-  DEFAULT_PASSWORD, USERNAME_RE, sameName, findUser, TEAMS, teamsOf, normTeam, tidyData, normSiteUrl, linkedinUrl, CERT_TEMPLATES, personName, fullNameOf, parseQuestionRows, liveWhere, liveEnd, emailIcon:EI.iconPng, EMAIL_ICONS:EI.NAMES, setEmailIconUrl:fn => { emailIconUrl = fn; }, _:{hrCertificate, checkBadges, fmtD, joinBatches, emailLayoutFor:(S, subject, text) => emailLayout(S, '', subject, text, {}), OPS, op, need, req, str, D, notify, notifyT, queueEmail, log, audit, checkBadges, issueCert, checkPassword, modOf, courseOf, mustView, mustSeeMod, mustLearn, cleanFiles, makeToken, useToken, welcomeUser, assignCourse, applyRules, VIEW_HOOKS, SEED_HOOKS}};
+  DEFAULT_PASSWORD, USERNAME_RE, sameName, findUser, TEAMS, teamsOf, normTeam, tidyData, normSiteUrl, linkedinUrl, CERT_TEMPLATES, personName, fullNameOf, parseQuestionRows, liveWhere, liveEnd, emailIcon:EI.iconPng, EMAIL_ICONS:EI.NAMES, setEmailIconUrl:fn => { emailIconUrl = fn; }, _:{hrCertificate, checkBadges, BADGE_ARTS, fmtD, joinBatches, emailLayoutFor:(S, subject, text) => emailLayout(S, '', subject, text, {}), OPS, op, need, req, str, D, notify, notifyT, queueEmail, log, audit, checkBadges, issueCert, checkPassword, modOf, courseOf, mustView, mustSeeMod, mustLearn, cleanFiles, makeToken, useToken, welcomeUser, assignCourse, applyRules, VIEW_HOOKS, SEED_HOOKS}};
 });

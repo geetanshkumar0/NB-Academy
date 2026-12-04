@@ -240,6 +240,11 @@ module.exports = {
   deleteCourses: [
     {id:'c491b49e912ae', name:'PoSH Comprehensive - Employee (old version)'},   // requested 4 Dec 2026; old links open PoSH Comprehensive V2
   ],
+  // Once at start-up: a badge earned by completing the course (found by exact short name, else full name); people who already
+  // completed it get it at once. `art` is built-in artwork from public/js/base.js (BADGE_ART).
+  addBadge: [
+    {course:'PoSH Comprehensive V2', name:'PoSH Certified', art:'posh-certified', description:'Completed the PoSH (Prevention of Sexual Harassment) course.'},   // requested 4 Dec 2026, design A
+  ],
   unenrolLearner: [
     'geetansh.kumar@nobroker.in',     // requested 10 Nov 2026
   ],
