@@ -252,6 +252,10 @@ module.exports = {
   openCourses: [
     {course:'PoSH Comprehensive V2', run:1},   // 4 Dec 2026, 5:40 pm: learners still could not see it
   ],
+  // Once at start-up: correct a person's full name by email.
+  setNames: [
+    {email:'preetham.kumari@nobroker.in', fullname:'Preetham Kumari'},   // 4 Dec 2026
+  ],
   unenrolLearner: [
     'geetansh.kumar@nobroker.in',     // requested 10 Nov 2026
   ],

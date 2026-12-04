@@ -440,6 +440,19 @@ function keepCourseAtStart(list) {
     done[key] = now; store.save(S);
   }
 }
+/* Once at start-up: correct people's full names by email (server/site-admins.js `setNames` [{email, fullname}]); once per entry. */
+function setNamesAtStart(list) {
+  const done = S.site.namesSet || (S.site.namesSet = {});
+  for (const {email, fullname} of list || []) {
+    const em = String(email || '').trim().toLowerCase(), name = String(fullname || '').replace(/\s+/g, ' ').trim(), key = em + ' = ' + name;
+    if (!em || !name || done[key]) continue;
+    const u = S.users.find(x => String(x.email || '').toLowerCase() === em);
+    if (!u) { Core._.audit(S, env, null, 'Start-up job skipped: set name', em, 'No account with this email.'); done[key] = Date.now(); store.save(S); continue; }
+    const was = Core.personName(u); u.firstname = name; u.lastname = '';
+    Core._.audit(S, env, null, 'Name corrected', name, `${em}: was "${was}" (server configuration)`);
+    done[key] = Date.now(); store.save(S);
+  }
+}
 /* Once at start-up: make a course an HR course (server/site-admins.js `makeHR`), by full or short name. Its learners stay
    enrolled with their progress and become HR enrolments (HR Analytics); due dates already passed raise no "missed" alerts. */
 function makeHRAtStart(list) {
@@ -582,6 +595,7 @@ if (!DEMO) try { setTeamsAtStart(siteConfig.setTeams); } catch (e) { console.log
 if (!DEMO) try { certDesignAtStart(siteConfig.certDesign); } catch (e) { console.log('Certificate design failed: ' + e.message); }
 if (!DEMO) try { addBadgeAtStart(siteConfig.addBadge); } catch (e) { console.log('Adding badges failed: ' + e.message); }
 if (!DEMO) try { openCoursesAtStart(siteConfig.openCourses); } catch (e) { console.log('Opening courses failed: ' + e.message); }
+if (!DEMO) try { setNamesAtStart(siteConfig.setNames); } catch (e) { console.log('Setting names failed: ' + e.message); }
 if (!DEMO) try { makeHRAtStart(siteConfig.makeHR); } catch (e) { console.log('HR courses at start-up failed: ' + e.message); }
 if (!DEMO) try { setDueAtStart(siteConfig.setDue); } catch (e) { console.log('Due dates at start-up failed: ' + e.message); }
 if (!DEMO) try { mergeCoursesAtStart(siteConfig.mergeCourses); } catch (e) { console.log('Move learners at start-up failed: ' + e.message); }
@@ -1219,4 +1233,4 @@ if (require.main === module) {
   const stop = () => { try { store.save(S); } catch (x) {} process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
-module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
+module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, setNamesAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};

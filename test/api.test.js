@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, setNamesAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -2342,4 +2342,13 @@ test('keepCourse: learners wrongly moved to the duplicate and then removed from 
   assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /keepCourse: \[\s*\{keep:'c491b49e912ae', drop:'PoSH Comprehensive - Employee', run:1\}/);
   fs.unlinkSync(file); T.attempts = T.attempts.filter(a => a.id !== 'a_k1'); T.enrol = T.enrol.filter(e => !['c_keep', 'c_dup'].includes(e.courseId)); T.courses = T.courses.filter(c => !['c_keep', 'c_dup'].includes(c.id));
   for (const id of Object.keys(T.mods)) if (['c_keep', 'c_dup'].includes(T.mods[id].courseId)) delete T.mods[id];
+});
+
+test('setNames in site-admins.js corrects a full name by email, once', () => {
+  const S = getState(), u = S.users.find(x => x.username === 'rohan'), was = u.firstname;
+  setNamesAtStart([{email:' ' + u.email.toUpperCase(), fullname:'Rohan  Mehta Kumari'}, {email:'nobody@nowhere.example', fullname:'X'}]);
+  assert.equal(u.firstname, 'Rohan Mehta Kumari'); assert.equal(u.lastname, '');
+  assert.ok(S.audit.some(x => x.action === 'Name corrected' && x.target === 'Rohan Mehta Kumari'));
+  u.firstname = was; setNamesAtStart([{email:u.email, fullname:'Rohan  Mehta Kumari'}]); assert.equal(u.firstname, was, 'once');
+  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /\{email:'preetham\.kumari@nobroker\.in', fullname:'Preetham Kumari'\}/);
 });
