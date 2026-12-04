@@ -229,6 +229,7 @@ module.exports = {
       'ahmed.ashraf@nobroker.in',
       'sunil.kumar15@nobroker.in',
     ]},
+    {team:'Commercial sales', emails:['roopa.5@nobroker.in']},   // Roopa's correct email, 4 Dec 2026
   ],
   unenrolLearner: [
     'geetansh.kumar@nobroker.in',     // requested 10 Nov 2026
