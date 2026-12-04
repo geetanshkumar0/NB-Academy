@@ -2117,3 +2117,10 @@ test('addCertificate in site-admins.js adds an automatic certificate once; learn
   S.enrol = S.enrol.filter(e => e.courseId !== 'c_gs'); S.courses = S.courses.filter(x => x.id !== 'c_gs'); delete S.mods.m_gs1; delete S.mods[certs[0]];
 });
 
+
+test('Dates in emails and notifications are India time, even on a server clock set to UTC', () => {
+  const s = Core._.fmtD ? Core._.fmtD(Date.UTC(2026, 11, 4, 6, 58)) : null;
+  const src = fs.readFileSync(path.join(__dirname, '../public/core.js'), 'utf8');
+  assert.match(src, /function fmtD\(t\) \{[^\n]*timeZone:'Asia\/Kolkata'/);
+  assert.match(s, /12:28/);
+});
