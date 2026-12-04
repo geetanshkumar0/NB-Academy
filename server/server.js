@@ -229,6 +229,23 @@ function moveHRLearnersAtStart(list) {
     done[key] = now; store.save(S);
   }
 }
+/* Once at start-up: set people's team by email (server/site-admins.js `setTeams` [{team, emails}]). A team not on the site yet
+   is added to Site administration's team list (names compared ignoring case and spaces). Each team entry runs once. */
+function setTeamsAtStart(list) {
+  const done = S.site.teamsSet || (S.site.teamsSet = {});
+  const key = t => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  for (const {team, emails} of list || []) {
+    const name = String(team || '').replace(/\s+/g, ' ').trim(), want = [...new Set((emails || []).map(e => String(e).trim().toLowerCase()).filter(Boolean))];
+    const mark = key(name) + ' #' + crypto.createHash('sha256').update(want.join(',')).digest('hex').slice(0, 10); if (!name || done[mark]) continue;
+    const teams = Core.teamsOf(S); let real = teams.find(t => key(t) === key(name));
+    if (!real) { S.site.teams = [...teams, name]; real = name; Core._.audit(S, env, null, 'Team added', name, 'server configuration'); }
+    const byEmail = new Map(S.users.map(u => [String(u.email || '').toLowerCase(), u])); let n = 0; const missing = [];
+    for (const e of want) { const u = byEmail.get(e); if (!u) { missing.push(e); continue; } if (u.department !== real) { u.department = real; n++; } }
+    Core._.audit(S, env, null, 'Team set for people', real, `${n} updated${missing.length ? `; no account for ${missing.length}: ${missing.join(', ')}` : ''} (server configuration)`);
+    console.log(`Team "${real}": ${n} people updated${missing.length ? `, ${missing.length} emails without an account` : ''}.`);
+    done[mark] = Date.now(); store.save(S);
+  }
+}
 /* Once at start-up: make a course an HR course (server/site-admins.js `makeHR`), by full or short name. Its learners stay
    enrolled with their progress and become HR enrolments (HR Analytics); due dates already passed raise no "missed" alerts. */
 function makeHRAtStart(list) {
@@ -364,6 +381,7 @@ if (!S.site.failedRequeued1) { const n = Core.requeueFailed(S); S.site.failedReq
 if (!DEMO) try { addCertificateAtStart(siteConfig.addCertificate); } catch (e) { console.log('Certificates at start-up failed: ' + e.message); }
 if (!DEMO) try { linkedinFollowUpAtStart(siteConfig.linkedinFollowUp); } catch (e) { console.log('LinkedIn follow-up failed: ' + e.message); }
 if (!DEMO) try { moveHRLearnersAtStart(siteConfig.moveHRLearners); } catch (e) { console.log('Moving HR learners failed: ' + e.message); }
+if (!DEMO) try { setTeamsAtStart(siteConfig.setTeams); } catch (e) { console.log('Setting teams failed: ' + e.message); }
 if (!DEMO) try { makeHRAtStart(siteConfig.makeHR); } catch (e) { console.log('HR courses at start-up failed: ' + e.message); }
 if (!DEMO) try { setDueAtStart(siteConfig.setDue); } catch (e) { console.log('Due dates at start-up failed: ' + e.message); }
 if (!DEMO) try { mergeCoursesAtStart(siteConfig.mergeCourses); } catch (e) { console.log('Move learners at start-up failed: ' + e.message); }
@@ -1001,4 +1019,4 @@ if (require.main === module) {
   const stop = () => { try { store.save(S); } catch (x) {} process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
-module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
+module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};

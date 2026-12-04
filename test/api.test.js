@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -2145,4 +2145,15 @@ test('moveHRLearners: learners assigned the old course move to the right one, wh
   assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /from:'PoSH Comprehensive - Employee', into:'PoSH Comprehensive V2'/);
   S.enrol = S.enrol.filter(x => !['c_old', 'c_new'].includes(x.courseId)); S.courses = S.courses.filter(c => !['c_old', 'c_new'].includes(c.id)); delete S.site.courseMoves;
   for (const id of Object.keys(S.mods)) if (S.mods[id].courseId === 'c_new') delete S.mods[id];
+});
+
+test('setTeams in site-admins.js sets teams by email once; a missing team is added, an existing one matched ignoring case', async () => {
+  const S = getState(), a = S.users.find(u => u.username === 'asha'), r = S.users.find(u => u.username === 'rohan'), was = [a.department, r.department], teams0 = Core.teamsOf(S).slice();
+  setTeamsAtStart([{team:'HomeStore', emails:[' ' + a.email.toUpperCase() + ' ', 'nobody@nowhere.example']}, {team:'Commercial  sales', emails:[r.email]}]);
+  assert.equal(a.department, 'HomeStore'); assert.ok(Core.teamsOf(S).includes('HomeStore'), 'team added');
+  assert.equal(r.department, 'Commercial Sales', 'existing team, its own spelling'); assert.ok(!Core.teamsOf(S).includes('Commercial  sales'));
+  assert.ok(S.audit.some(x => x.action === 'Team set for people' && /nobody@nowhere\.example/.test(x.detail || '')));
+  a.department = 'Legal Sales'; setTeamsAtStart([{team:'HomeStore', emails:[' ' + a.email.toUpperCase() + ' ', 'nobody@nowhere.example']}]); assert.equal(a.department, 'Legal Sales', 'once');
+  const src = fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'); assert.match(src, /setTeams: \[/); assert.match(src, /'priya\.meti@nobroker\.in'/); assert.match(src, /team:'Field Monetisation'/);
+  [a.department, r.department] = was; S.site.teams = teams0;
 });
