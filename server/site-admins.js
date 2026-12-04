@@ -47,6 +47,11 @@ module.exports = {
   makeHR: [
     'PoSH Comprehensive V2',          // requested 4 Dec 2026 (short name "PoSH Comprehensive - Employee")
   ],
+  // Once at start-up: add a "Certificate of completion" (issued automatically on completion) to every course of that name;
+  // learners who already completed it get their certificate at once.
+  addCertificate: [
+    'Google Sheets - Basics',         // requested 4 Dec 2026
+  ],
   unenrolLearner: [
     'geetansh.kumar@nobroker.in',     // requested 10 Nov 2026
   ],

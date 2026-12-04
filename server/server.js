@@ -150,6 +150,27 @@ function setDueAtStart(list) {
     done[key] = Date.now(); store.save(S);
   }
 }
+/* Once at start-up: add a "Certificate of completion" activity (issued automatically) to every non-archived course of that name
+   (server/site-admins.js `addCertificate`); learners who have already completed the course get theirs straight away. */
+function addCertificateAtStart(list) {
+  const done = S.site.certAdded || (S.site.certAdded = {});
+  const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
+  for (const name of list || []) {
+    const key = norm(name); if (done[key]) continue;
+    const found = S.courses.filter(c => c.status !== 'archived' && (norm(c.fullname) === key || norm(c.shortname) === key));
+    if (!found.length) { console.log(`Certificate for "${name}": no matching course; skipped (tried again at the next start)`); continue; }
+    for (const c of found) {
+      const had = c.sections.some(s => s.mods.some(id => S.mods[id]?.type === 'certificate'));
+      Core._.hrCertificate(S, env, c); let n = 0;
+      const before = S.certIssued.length, h = Core.H(S, null);
+      for (const e of S.enrol) if (e.courseId === c.id && h.isLearner(c.id, e.userId)) Core._.checkBadges(S, env, e.userId, c.id);
+      n = S.certIssued.length - before;
+      Core._.audit(S, env, null, had ? 'Certificate activity already present' : 'Certificate of completion added', c.shortname, `${n} certificate${n === 1 ? '' : 's'} issued to learners who had already completed (server configuration)`);
+      console.log(`Certificate in "${c.fullname}": ${had ? 'already there' : 'added'}; ${n} issued.`);
+    }
+    done[key] = Date.now(); store.save(S);
+  }
+}
 /* Once at start-up: make a course an HR course (server/site-admins.js `makeHR`), by full or short name. Its learners stay
    enrolled with their progress and become HR enrolments (HR Analytics); due dates already passed raise no "missed" alerts. */
 function makeHRAtStart(list) {
@@ -282,6 +303,7 @@ if (!DEMO) unenrolLearner(siteConfig.unenrolLearner);
 if (!S.site.failedRequeued2) { const n = Core.requeueFailed(S); S.site.failedRequeued2 = Date.now(); if (n) { Core._.audit(S, env, null, 'Failed emails sent again', '', `${n} email${n === 1 ? '' : 's'} (once, at start-up, after the Gmail sign-in limit)`); console.log(`${n} failed emails queued again.`); } store.save(S); }
 // Once (2 Dec 2026): emails that failed during the big uploads are queued again
 if (!S.site.failedRequeued1) { const n = Core.requeueFailed(S); S.site.failedRequeued1 = Date.now(); if (n) { Core._.audit(S, env, null, 'Failed emails sent again', '', `${n} email${n === 1 ? '' : 's'} (once, at start-up)`); console.log(`${n} failed emails queued again.`); } store.save(S); }
+if (!DEMO) try { addCertificateAtStart(siteConfig.addCertificate); } catch (e) { console.log('Certificates at start-up failed: ' + e.message); }
 if (!DEMO) try { makeHRAtStart(siteConfig.makeHR); } catch (e) { console.log('HR courses at start-up failed: ' + e.message); }
 if (!DEMO) try { setDueAtStart(siteConfig.setDue); } catch (e) { console.log('Due dates at start-up failed: ' + e.message); }
 if (!DEMO) try { mergeCoursesAtStart(siteConfig.mergeCourses); } catch (e) { console.log('Move learners at start-up failed: ' + e.message); }
@@ -919,4 +941,4 @@ if (require.main === module) {
   const stop = () => { try { store.save(S); } catch (x) {} process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
-module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
+module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};

@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -2026,4 +2026,21 @@ test('makeHR in site-admins.js turns a course into an HR course once; learners s
   assert.ok(!S.site.hrMade['nothing like this'], 'an unmatched name is tried again later');
   assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /makeHR: \[\s*'PoSH Comprehensive V2'/);
   S.enrol = S.enrol.filter(e => e.courseId !== 'c_posh'); S.courses = S.courses.filter(x => x.id !== 'c_posh');
+});
+
+test('addCertificate in site-admins.js adds an automatic certificate once; learners who already completed get it at once', async () => {
+  const S = getState(), cat = S.courses[0].catId, now = Date.now();
+  S.mods.m_gs1 = {id:'m_gs1', courseId:'c_gs', type:'page', name:'Intro', visible:true, content:'x'};
+  S.courses.push({id:'c_gs', fullname:'Google Sheets - Basics', shortname:'GSB-test', catId:cat, summary:'', visible:true, sections:[{id:'s_gs', name:'General', mods:['m_gs1']}]});
+  S.enrol.push({id:'e_gs1', courseId:'c_gs', userId:'u4', role:'student', time:now}, {id:'e_gs2', courseId:'c_gs', userId:'u5', role:'student', time:now});
+  S.completion['u4:m_gs1'] = now;
+  addCertificateAtStart(['Google Sheets – Basics']);
+  const c = S.courses.find(x => x.id === 'c_gs'), certs = c.sections.flatMap(s => s.mods).filter(id => S.mods[id]?.type === 'certificate');
+  assert.equal(certs.length, 1); assert.equal(S.mods[certs[0]].autoIssue, true);
+  assert.ok(S.certIssued.some(x => x.cmid === certs[0] && x.userId === 'u4'), 'already completed: issued');
+  assert.ok(!S.certIssued.some(x => x.cmid === certs[0] && x.userId === 'u5'), 'not completed: not yet');
+  addCertificateAtStart(['Google Sheets - Basics']); assert.equal(c.sections.flatMap(s => s.mods).filter(id => S.mods[id]?.type === 'certificate').length, 1, 'once');
+  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /addCertificate: \[\s*'Google Sheets - Basics'/);
+  S.certIssued = S.certIssued.filter(x => x.cmid !== certs[0]); delete S.completion['u4:m_gs1'];
+  S.enrol = S.enrol.filter(e => e.courseId !== 'c_gs'); S.courses = S.courses.filter(x => x.id !== 'c_gs'); delete S.mods.m_gs1; delete S.mods[certs[0]];
 });
