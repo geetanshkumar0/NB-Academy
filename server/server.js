@@ -201,10 +201,21 @@ function linkedinFollowUpAtStart(list) {
 function moveHRLearnersAtStart(list) {
   const done = S.site.hrMoved || (S.site.hrMoved = {});
   const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
-  for (const {from, into, since} of list || []) {
-    const key = norm(from) + ' → ' + norm(into); if (done[key]) continue;
-    const T = S.courses.filter(c => c.status !== 'archived' && norm(c.shortname) === norm(into)), F = S.courses.filter(c => norm(c.shortname) === norm(from) && c !== T[0]);
-    if (T.length !== 1 || F.length !== 1) { console.log(`Move HR learners "${from}" → "${into}": ${T.length} / ${F.length} matching courses; skipped (tried again at the next start)`); continue; }
+  for (const {from, fromId, into, since, run} of list || []) {
+    const key = norm(from) + ' → ' + norm(into) + (run ? ' #' + run : ''); if (done[key]) continue;
+    // the old course: by id when given, else by short name (archived or not)
+    const F = fromId && S.courses.some(c => c.id === fromId) ? S.courses.filter(c => c.id === fromId) : S.courses.filter(c => norm(c.shortname) === norm(from));
+    // the right course: not archived, not the old one; exact short name first, then full name; several → prefer published, then HR, then newest
+    const live = S.courses.filter(c => c.status !== 'archived' && !F.includes(c));
+    let T = live.filter(c => norm(c.shortname) === norm(into)); if (!T.length) T = live.filter(c => norm(c.fullname) === norm(into));
+    if (T.length > 1) { const best = T.filter(c => (c.status || 'published') === 'published'); if (best.length) T = best; }
+    if (T.length > 1) { const best = T.filter(c => c.hr); if (best.length) T = best; }
+    if (T.length > 1) T = [T.sort((a, b) => (b.created || 0) - (a.created || 0))[0]];
+    if (T.length !== 1 || F.length !== 1) {
+      const why = `right course "${into}": ${T.length} found; old course "${fromId || from}": ${F.length} found (${F.map(c => `${c.shortname} [${c.status || 'published'}]`).join(', ') || 'none'})`;
+      if (done['skip:' + key] !== why) { done['skip:' + key] = why; Core._.audit(S, env, null, 'Start-up job skipped: move HR learners', `${from} → ${into}`, why + '. Tried again at the next start.'); store.save(S); }
+      console.log(`Move HR learners skipped: ${why}`); continue;
+    }
     const t = T[0], f = F[0], h = Core.H(S, null), now = Date.now(), m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(since || ''), from0 = m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) - 330 * 6e4 : now;
     const changes = [];
     if (!t.hr) { t.hr = true; t.selfenrol = false; Core._.hrCertificate(S, env, t); changes.push('made an HR course'); for (const e of S.enrol) if (e.courseId === t.id && h.isLearner(t.id, e.userId)) e.hr = true; }

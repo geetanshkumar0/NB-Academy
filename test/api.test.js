@@ -2141,8 +2141,14 @@ test('moveHRLearners: learners assigned the old course move to the right one, wh
   const asha = await login('asha'), st = (await call('GET', '/api/state', null, asha)).json.state;
   assert.ok(st.courses.some(c => c.id === 'c_new'), 'the learner can open the course'); assert.equal(st.site.courseMoves.c_old, 'c_new');
   moveHRLearnersAtStart([{from:'PoSH Comprehensive - Employee', into:'PoSH Comprehensive V2', since:'2026-12-04'}]); assert.equal(S.outbox.filter(m => m.key === 'hrMoved').length, 2, 'once');
+  // a second run (run:2), finding the old course by id: everyone assigned since gets the link again
+  moveHRLearnersAtStart([{from:'whatever', fromId:'c_old', into:'PoSH Comprehensive V2', since:'2026-12-01', run:2}]);
+  assert.equal(S.outbox.filter(m => m.key === 'hrMoved').length, 4, 'second email to both');
+  // nothing matches: an audit entry says why (once per reason)
+  moveHRLearnersAtStart([{from:'No such course', into:'Nothing either', since:'2026-12-01'}]); moveHRLearnersAtStart([{from:'No such course', into:'Nothing either', since:'2026-12-01'}]);
+  assert.equal(S.audit.filter(x => x.action === 'Start-up job skipped: move HR learners' && x.target === 'No such course → Nothing either').length, 1);
   assert.match(fs.readFileSync(path.join(__dirname, '../public/js/views-activities.js'), 'utf8'), /const moved = S\.site\.courseMoves\?\.\[p\.id\]/);
-  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /from:'PoSH Comprehensive - Employee', into:'PoSH Comprehensive V2'/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /fromId:'c491b49e912ae', into:'PoSH Comprehensive V2', since:'2026-12-04', run:2/);
   S.enrol = S.enrol.filter(x => !['c_old', 'c_new'].includes(x.courseId)); S.courses = S.courses.filter(c => !['c_old', 'c_new'].includes(c.id)); delete S.site.courseMoves;
   for (const id of Object.keys(S.mods)) if (S.mods[id].courseId === 'c_new') delete S.mods[id];
 });

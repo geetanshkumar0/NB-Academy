@@ -61,6 +61,7 @@ module.exports = {
   // published, visible HR course; old links redirect; people moved or assigned the right course since `since` get the new link.
   moveHRLearners: [
     {from:'PoSH Comprehensive - Employee', into:'PoSH Comprehensive V2', since:'2026-12-04'},   // requested 4 Dec 2026
+    {from:'PoSH Comprehensive - Employee', fromId:'c491b49e912ae', into:'PoSH Comprehensive V2', since:'2026-12-04', run:2},   // again, 4 Dec 1:30 pm: by course id, and a second email
   ],
   setTeams: [   // requested 4 Dec 2026: Google Sheets - Basics learners (by email); teams not on the site yet are added
     {team:'HomeStore', emails:[
