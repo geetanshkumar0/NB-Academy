@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -2017,6 +2017,25 @@ test('Certificates: no signatory; the verification link is fine print at the bot
   assert.match(read('public/app.html'), /\.cert \.meta>span:last-child\{text-align:right/); assert.match(pdf, /right\('Verification code', y \+ 16/);
 });
 
+test('Certificate design per course: Glass (#FB3753 and white) on screen and in the PDF; set once for Google Sheets - Basics', async () => {
+  const S = getState(), cat = S.courses[0].catId;
+  S.courses.push({id:'c_gl', fullname:'Google Sheets - Basics', shortname:'GL-test', catId:cat, summary:'', visible:true, sections:[{id:'s_gl', name:'General', mods:[]}]});
+  certDesignAtStart([{course:'Google Sheets – Basics', template:'glass'}, {course:'Google Sheets - Basics', template:'neon'}]);
+  assert.equal(S.courses.find(c => c.id === 'c_gl').certTemplate, 'glass');
+  const a = await login('admin');
+  assert.equal((await op(a, 'courseSettings', {cid:'c1', fullname:S.courses.find(c => c.id === 'c1').fullname, shortname:S.courses.find(c => c.id === 'c1').shortname, certTemplate:'neon'})).status, 400);
+  const c1 = getState().courses.find(c => c.id === 'c1');
+  assert.equal((await op(a, 'courseSettings', {cid:'c1', fullname:c1.fullname, shortname:c1.shortname, visible:true, certTemplate:'glass'})).status, 200); assert.equal(getState().courses.find(c => c.id === 'c1').certTemplate, 'glass');
+  assert.equal((await op(a, 'courseSettings', {cid:'c1', fullname:c1.fullname, shortname:c1.shortname, visible:true, certTemplate:''})).status, 200); assert.equal(getState().courses.find(c => c.id === 'c1').certTemplate, undefined);
+  const {certificatePdf} = require('../server/pdf.js');
+  const pdf = certificatePdf({site:'NB Academy', name:'Sagar Khare', course:'Google Sheets - Basics', date:'x', dateText:'4 December 2026', code:'XB985C8D4F', grade:100, template:'glass', verifyUrl:'https://lms.nbacademy.in/cert/XB985C8D4F'}).toString('latin1');
+  assert.match(pdf, /0\.984 0\.216 0\.325 rg/, '#FB3753 title'); assert.match(pdf, /\(4 December 2026\)/); assert.doesNotMatch(pdf, /Gaurav/);
+  const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  assert.match(read('public/app.html'), /\.cert\.tpl-glass h2\{[^}]*color:#FB3753/); assert.match(read('public/js/views-activities.js'), /tpl-\$\{esc\(c\.certTemplate \|\| cs\.template/);
+  assert.match(read('server/site-admins.js'), /\{course:'Google Sheets - Basics', template:'glass'\}/);
+  S.courses = getState().courses.filter(c => c.id !== 'c_gl');
+});
+
 test('accounts listed for removal are deleted at start-up, but never a built-in administrator', async () => {
   const S0 = getState(); const admin = S0.users.find(u => u.username === 'admin'), dev = S0.users.find(u => u.username === 'dev');
   const devEnrolments = S0.enrol.filter(e => e.userId === dev.id).length; assert.ok(devEnrolments > 0);
@@ -2163,3 +2182,4 @@ test('setTeams in site-admins.js sets teams by email once; a missing team is add
   const src = fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'); assert.match(src, /setTeams: \[/); assert.match(src, /'priya\.meti@nobroker\.in'/); assert.match(src, /team:'Field Monetisation'/);
   [a.department, r.department] = was; S.site.teams = teams0;
 });
+

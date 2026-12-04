@@ -257,6 +257,20 @@ function setTeamsAtStart(list) {
     done[mark] = Date.now(); store.save(S);
   }
 }
+/* Once at start-up: certificate design for a course (server/site-admins.js `certDesign` [{course, template}]), by full or short
+   name, every course of that name that is not archived. Same as the course's Settings › Certificate design. */
+function certDesignAtStart(list) {
+  const done = S.site.certDesignSet || (S.site.certDesignSet = {});
+  const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
+  for (const {course, template} of list || []) {
+    const key = norm(course) + ' = ' + template; if (done[key]) continue;
+    if (!Core.CERT_TEMPLATES.includes(template)) { console.log(`Certificate design "${template}" is unknown; skipped`); continue; }
+    const found = S.courses.filter(c => c.status !== 'archived' && (norm(c.fullname) === norm(course) || norm(c.shortname) === norm(course)));
+    if (!found.length) { console.log(`Certificate design for "${course}": no matching course; skipped (tried again at the next start)`); continue; }
+    for (const c of found) { c.certTemplate = template; Core._.audit(S, env, null, 'Certificate design changed', c.shortname, `${template} (server configuration)`); }
+    done[key] = Date.now(); store.save(S);
+  }
+}
 /* Once at start-up: make a course an HR course (server/site-admins.js `makeHR`), by full or short name. Its learners stay
    enrolled with their progress and become HR enrolments (HR Analytics); due dates already passed raise no "missed" alerts. */
 function makeHRAtStart(list) {
@@ -393,6 +407,7 @@ if (!DEMO) try { addCertificateAtStart(siteConfig.addCertificate); } catch (e) {
 if (!DEMO) try { linkedinFollowUpAtStart(siteConfig.linkedinFollowUp); } catch (e) { console.log('LinkedIn follow-up failed: ' + e.message); }
 if (!DEMO) try { moveHRLearnersAtStart(siteConfig.moveHRLearners); } catch (e) { console.log('Moving HR learners failed: ' + e.message); }
 if (!DEMO) try { setTeamsAtStart(siteConfig.setTeams); } catch (e) { console.log('Setting teams failed: ' + e.message); }
+if (!DEMO) try { certDesignAtStart(siteConfig.certDesign); } catch (e) { console.log('Certificate design failed: ' + e.message); }
 if (!DEMO) try { makeHRAtStart(siteConfig.makeHR); } catch (e) { console.log('HR courses at start-up failed: ' + e.message); }
 if (!DEMO) try { setDueAtStart(siteConfig.setDue); } catch (e) { console.log('Due dates at start-up failed: ' + e.message); }
 if (!DEMO) try { mergeCoursesAtStart(siteConfig.mergeCourses); } catch (e) { console.log('Move learners at start-up failed: ' + e.message); }
@@ -741,7 +756,7 @@ function certPage(code) {
 }
 function certPdfFor(code) {
   const r = certLookup(code); if (!r) return null; const b = S.site.branding || {}, cs = S.site.cert || {};
-  return certificatePdf({site:S.site.name, name:r.u ? Core.personName(r.u) : 'Former user', course:r.course?.fullname || '', date:new Date(r.c.time).toDateString(), expires:r.c.expires ? new Date(r.c.expires).toDateString() : '', code:r.c.code, grade:r.c.grade, verifyUrl:`${siteUrl() || ''}/cert/${r.c.code}`.replace(/^\/cert/, '/cert'), primary:b.primary, accent:b.accent, template:r.course?.hr ? 'hr' : cs.template, art:Core.HR_CERT_ART, ...(r.course?.hr ? {date:Core.hrCertDate(r.c.time)} : {}), signatureName:cs.signatureName, signatureTitle:cs.signatureTitle, body:cs.body});
+  return certificatePdf({site:S.site.name, name:r.u ? Core.personName(r.u) : 'Former user', course:r.course?.fullname || '', date:new Date(r.c.time).toDateString(), expires:r.c.expires ? new Date(r.c.expires).toDateString() : '', code:r.c.code, grade:r.c.grade, verifyUrl:`${siteUrl() || ''}/cert/${r.c.code}`.replace(/^\/cert/, '/cert'), primary:b.primary, accent:b.accent, template:r.course?.hr ? 'hr' : (r.course?.certTemplate || cs.template), dateText:new Date(r.c.time).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric', timeZone:'Asia/Kolkata'}), art:Core.HR_CERT_ART, ...(r.course?.hr ? {date:Core.hrCertDate(r.c.time)} : {}), signatureName:cs.signatureName, signatureTitle:cs.signatureTitle, body:cs.body});
 }
 
 /* ---------- Login helpers ---------- */
@@ -1030,4 +1045,4 @@ if (require.main === module) {
   const stop = () => { try { store.save(S); } catch (x) {} process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
-module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
+module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};

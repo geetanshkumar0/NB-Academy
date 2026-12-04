@@ -73,7 +73,7 @@ op('saveBranding', (S, h, p, env) => {
   need(h.has('site:config'), 'You cannot change branding.'); const b = S.site.branding;
   b.primary = hex(p.primary) || b.primary; b.accent = hex(p.accent) || b.accent;
   if (p.logo === null) b.logo = null; else if (p.logo) { const f = S.files.find(x => x.id === p.logo); need(f && /^image\//.test(f.type), 'The logo must be an image (PNG, JPG, SVG or WebP).', 400); b.logo = f.id; }
-  if (p.cert) { const c = S.site.cert; c.template = ['classic', 'modern', 'minimal'].includes(p.cert.template) ? p.cert.template : 'classic'; c.body = str(p.cert.body, 200) || 'has successfully completed'; if (p.cert.linkedinOrgId !== undefined) { const id = String(p.cert.linkedinOrgId || '').trim(); need(!id || /^\d{3,15}$/.test(id), 'The LinkedIn company ID is the number in your company page\'s admin address, e.g. 12345678.', 400); c.linkedinOrgId = id; } }
+  if (p.cert) { const c = S.site.cert; c.template = Core.CERT_TEMPLATES.includes(p.cert.template) ? p.cert.template : 'classic'; c.body = str(p.cert.body, 200) || 'has successfully completed'; if (p.cert.linkedinOrgId !== undefined) { const id = String(p.cert.linkedinOrgId || '').trim(); need(!id || /^\d{3,15}$/.test(id), 'The LinkedIn company ID is the number in your company page\'s admin address, e.g. 12345678.', 400); c.linkedinOrgId = id; } }
   audit(S, env, h.meId, 'Branding changed', 'Site', `Colours ${b.primary} / ${b.accent}${b.logo ? ', logo set' : ''}`);
 });
 op('saveSecurity', (S, h, p, env) => {

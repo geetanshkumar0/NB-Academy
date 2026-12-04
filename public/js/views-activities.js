@@ -546,7 +546,7 @@ const LI_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="tr
 function certificateHTML(m, c, iss, who) {
   if (c.hr) return hrCertificateHTML(c, iss, who);
   const cs = S.site.cert || {}, url = B.server ? `${location.origin}/cert/${iss.code}` : '';
-  return `<div class="cert tpl-${esc(cs.template || 'classic')}"><div class="row" style="justify-content:center">${LOGO}<b style="font-family:var(--f-display)">${esc(S.site.name)}</b></div>
+  return `<div class="cert tpl-${esc(c.certTemplate || cs.template || 'classic')}"><div class="row" style="justify-content:center">${LOGO}<b style="font-family:var(--f-display)">${esc(S.site.name)}</b></div>
     <h2>Certificate of Completion</h2><p class="eyebrow">This certifies that</p><div class="who">${esc(fullname(who))}</div>
     <p>${esc(cs.body || 'has successfully completed')}</p><p style="font-size:1.25rem;font-weight:650;margin-top:6px">${esc(c.fullname)}</p>${iss.grade != null ? `<p class="small" style="margin-top:6px">Final course grade: ${iss.grade.toFixed(1)}%</p>` : ''}
     <div class="meta"><span><b>Date</b>${fmtDateOnly(iss.time)}</span>${iss.expires ? `<span><b>Valid until</b>${fmtDateOnly(iss.expires)}</span>` : ''}<span><b>Verification code</b><span class="mono">${esc(iss.code)}</span></span></div>

@@ -232,6 +232,10 @@ module.exports = {
     ]},
     {team:'Commercial sales', emails:['roopa.5@nobroker.in']},   // Roopa's correct email, 4 Dec 2026
   ],
+  // Once at start-up: certificate design for a course (classic, modern, minimal or glass); same as course Settings › Certificate design.
+  certDesign: [
+    {course:'Google Sheets - Basics', template:'glass'},   // requested 4 Dec 2026: Glass in #FB3753 and white
+  ],
   unenrolLearner: [
     'geetansh.kumar@nobroker.in',     // requested 10 Nov 2026
   ],
