@@ -130,6 +130,7 @@ button{font:inherit;color:inherit}
 .hrcert .hrc-text>span{font-size:2.05cqw}
 .hrcert .hrc-text>:nth-child(2){top:27.5%}.hrcert .hrc-text>:nth-child(3){top:37%}.hrcert .hrc-text>:nth-child(4){top:46.5%}.hrcert .hrc-text>:nth-child(5){top:56.5%}.hrcert .hrc-text>:nth-child(6){top:65.5%}
 .hrcert .hrc-code{position:absolute;left:52%;bottom:1.6%;font-size:1.15cqw;color:#6b7075}
+html.has-player #helpbtn,html.has-player #helppanel{display:none !important} /* never over a full-screen player: it covered packages' Next button on phones */
 #helpbtn{position:fixed;right:18px;bottom:18px;z-index:8500;width:58px;height:58px;border-radius:50%;border:0;background:var(--brand);box-shadow:0 6px 20px rgba(0,0,0,.25);display:grid;place-items:center;cursor:pointer;padding:0}
 #helpbtn svg{width:44px;height:44px;flex:none}#helpbtn .hb-badge[hidden]{display:none}
 #helpbtn:hover{transform:translateY(-1px);box-shadow:0 8px 24px rgba(0,0,0,.3)}#helpbtn:focus-visible{outline:3px solid var(--accent);outline-offset:3px}

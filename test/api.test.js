@@ -2352,3 +2352,9 @@ test('setNames in site-admins.js corrects a full name by email, once', () => {
   u.firstname = was; setNamesAtStart([{email:u.email, fullname:'Rohan  Mehta Kumari'}]); assert.equal(u.firstname, was, 'once');
   assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /\{email:'preetham\.kumari@nobroker\.in', fullname:'Preetham Kumari'\}/);
 });
+
+test('The help button is hidden while a full-screen player is open (it covered a package\'s Next button on phones)', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../public/app.html'), 'utf8'), va = fs.readFileSync(path.join(__dirname, '../public/js/views-activities.js'), 'utf8');
+  assert.match(css, /html\.has-player #helpbtn,html\.has-player #helppanel\{display:none !important\}/);
+  assert.match(va, /classList\.add\('has-player'\); if \(typeof syncHelp === 'function'\) syncHelp\(\);/);
+});

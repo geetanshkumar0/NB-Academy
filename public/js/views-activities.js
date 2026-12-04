@@ -151,7 +151,7 @@ const playerBar = title => `<div class="player-bar"><button class="btn sm" data-
 function enterPlayer(id) {
   const el = document.getElementById(id); if (!el || ui.player) return;
   const p = ui.player = {id, pushed:false, fs:false};
-  el.classList.add('immersive'); document.documentElement.classList.add('has-player');
+  el.classList.add('immersive'); document.documentElement.classList.add('has-player'); if (typeof syncHelp === 'function') syncHelp();
   const vp = document.querySelector('meta[name=viewport]'); if (vp) { p.vp = vp.content; vp.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover'; }
   try { history.pushState({...(history.state || {}), player:id}, ''); p.pushed = true; } catch (e) {}
   const fs = el.requestFullscreen || el.webkitRequestFullscreen;
@@ -159,7 +159,7 @@ function enterPlayer(id) {
 }
 function exitPlayer(fromHistory) {
   const p = ui.player; if (!p) return; ui.player = null;
-  document.getElementById(p.id)?.classList.remove('immersive'); document.documentElement.classList.remove('has-player');
+  document.getElementById(p.id)?.classList.remove('immersive'); document.documentElement.classList.remove('has-player'); if (typeof syncHelp === 'function') setTimeout(syncHelp, 0);
   const vp = document.querySelector('meta[name=viewport]'); if (vp && p.vp) vp.content = p.vp;
   try { screen.orientation?.unlock?.(); } catch (e) {}
   if (document.fullscreenElement || document.webkitFullscreenElement) { try { Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen).call(document)).catch(() => {}); } catch (e) {} }
