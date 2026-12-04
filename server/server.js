@@ -150,6 +150,27 @@ function setDueAtStart(list) {
     done[key] = Date.now(); store.save(S);
   }
 }
+/* Once at start-up: make a course an HR course (server/site-admins.js `makeHR`), by full or short name. Its learners stay
+   enrolled with their progress and become HR enrolments (HR Analytics); due dates already passed raise no "missed" alerts. */
+function makeHRAtStart(list) {
+  const done = S.site.hrMade || (S.site.hrMade = {});
+  const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
+  for (const name of list || []) {
+    const key = norm(name); if (done[key]) continue;
+    const found = S.courses.filter(c => c.status !== 'archived' && (norm(c.fullname) === key || norm(c.shortname) === key));
+    if (found.length !== 1) { console.log(`HR course "${name}": ${found.length ? 'several' : 'no'} matching courses; skipped (tried again at the next start)`); continue; }
+    const c = found[0], h = Core.H(S, null), now = Date.now(); let n = 0;
+    c.hr = true; c.selfenrol = false; Core._.hrCertificate(S, env, c);
+    for (const e of S.enrol) if (e.courseId === c.id && h.isLearner(c.id, e.userId)) {
+      e.hr = true; n++;
+      if (e.due && e.due <= now) e.hrMissed = true; // already overdue before the move: no alert to the administrators
+      else if (e.due) e.hrRem = [2, 1].filter(d => e.due - now <= d * 864e5);
+    }
+    Core._.audit(S, env, null, 'Course made an HR course', c.shortname, `${n} learner${n === 1 ? '' : 's'} kept with their progress (server configuration)`);
+    console.log(`"${c.fullname}" is now an HR course (${n} learners kept).`);
+    done[key] = now; store.save(S);
+  }
+}
 function mergeCoursesAtStart(list) {
   const done = S.site.coursesMerged || (S.site.coursesMerged = {});
   const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
@@ -261,6 +282,7 @@ if (!DEMO) unenrolLearner(siteConfig.unenrolLearner);
 if (!S.site.failedRequeued2) { const n = Core.requeueFailed(S); S.site.failedRequeued2 = Date.now(); if (n) { Core._.audit(S, env, null, 'Failed emails sent again', '', `${n} email${n === 1 ? '' : 's'} (once, at start-up, after the Gmail sign-in limit)`); console.log(`${n} failed emails queued again.`); } store.save(S); }
 // Once (2 Dec 2026): emails that failed during the big uploads are queued again
 if (!S.site.failedRequeued1) { const n = Core.requeueFailed(S); S.site.failedRequeued1 = Date.now(); if (n) { Core._.audit(S, env, null, 'Failed emails sent again', '', `${n} email${n === 1 ? '' : 's'} (once, at start-up)`); console.log(`${n} failed emails queued again.`); } store.save(S); }
+if (!DEMO) try { makeHRAtStart(siteConfig.makeHR); } catch (e) { console.log('HR courses at start-up failed: ' + e.message); }
 if (!DEMO) try { setDueAtStart(siteConfig.setDue); } catch (e) { console.log('Due dates at start-up failed: ' + e.message); }
 if (!DEMO) try { mergeCoursesAtStart(siteConfig.mergeCourses); } catch (e) { console.log('Move learners at start-up failed: ' + e.message); }
 
@@ -897,4 +919,4 @@ if (require.main === module) {
   const stop = () => { try { store.save(S); } catch (x) {} process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
-module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
+module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};

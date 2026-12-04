@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -2012,3 +2012,18 @@ test('Learner dashboard: badges sit in a shelf at the top (earned, then still to
   assert.match(css, /\.badgeband \.bm\.lock \.medal\{filter:grayscale\(1\)/);
 });
 
+
+test('makeHR in site-admins.js turns a course into an HR course once; learners stay, overdue ones raise no alerts', async () => {
+  const S = getState(), cat = S.courses[0].catId, now = Date.now();
+  S.courses.push({id:'c_posh', fullname:'PoSH Comprehensive V2', shortname:'PoSH Comprehensive - Employee', catId:cat, summary:'', visible:true, selfenrol:true, sections:[{id:'s_posh', name:'General', mods:[]}]});
+  S.enrol.push({id:'e_posh1', courseId:'c_posh', userId:'u4', role:'student', time:now, due:now - 864e5}, {id:'e_posh2', courseId:'c_posh', userId:'u5', role:'student', time:now, due:now + 1.5 * 864e5});
+  makeHRAtStart(['nothing like this', 'posh comprehensive – employee']);
+  const c = S.courses.find(x => x.id === 'c_posh'); assert.equal(c.hr, true); assert.equal(c.selfenrol, false);
+  assert.ok(c.sections.some(s => s.mods.some(id => S.mods[id]?.type === 'certificate')), 'HR certificate added');
+  const [a, b] = ['e_posh1', 'e_posh2'].map(id => S.enrol.find(e => e.id === id)); assert.ok(a.hr && b.hr); assert.equal(a.hrMissed, true); assert.deepEqual(b.hrRem, [2]);
+  assert.ok(S.audit.some(x => x.action === 'Course made an HR course' && x.target === 'PoSH Comprehensive - Employee'));
+  delete c.hr; makeHRAtStart(['PoSH Comprehensive - Employee']); assert.equal(c.hr, undefined, 'only once');
+  assert.ok(!S.site.hrMade['nothing like this'], 'an unmatched name is tried again later');
+  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /makeHR: \[\s*'PoSH Comprehensive V2'/);
+  S.enrol = S.enrol.filter(e => e.courseId !== 'c_posh'); S.courses = S.courses.filter(x => x.id !== 'c_posh');
+});

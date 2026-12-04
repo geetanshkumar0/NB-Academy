@@ -43,6 +43,10 @@ module.exports = {
     {course:'Google Sheets - Basics', due:'2026-12-17'},             // requested 2 Dec 2026
     {course:'Google Sheets - Basics', due:'2026-12-17', run:2},     // again 2 Dec 2026 evening: everyone enrolled by then
   ],
+  // Once at start-up: make a course an HR course (shows under HR Courses), by full or short name; its learners stay with their progress.
+  makeHR: [
+    'PoSH Comprehensive V2',          // requested 4 Dec 2026 (short name "PoSH Comprehensive - Employee")
+  ],
   unenrolLearner: [
     'geetansh.kumar@nobroker.in',     // requested 10 Nov 2026
   ],
