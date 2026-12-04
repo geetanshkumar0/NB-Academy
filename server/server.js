@@ -220,7 +220,7 @@ function moveHRLearnersAtStart(list) {
     const changes = [];
     if (!t.hr) { t.hr = true; t.selfenrol = false; Core._.hrCertificate(S, env, t); changes.push('made an HR course'); for (const e of S.enrol) if (e.courseId === t.id && h.isLearner(t.id, e.userId)) e.hr = true; }
     if ((t.status || 'published') !== 'published') { t.status = 'published'; changes.push('published'); }
-    if (t.visible === false) { t.visible = true; changes.push('made visible'); }
+    if (t.visible !== true) { t.visible = true; changes.push('made visible'); }
     const moved = [];
     for (const e of S.enrol.filter(x => x.courseId === f.id && h.isLearner(f.id, x.userId))) {
       const u = h.user(e.userId); if (!u) continue;
@@ -316,6 +316,25 @@ function addBadgeAtStart(list) {
     const n = S.badgeIssued.filter(i => i.badgeId === b.id).length - before;
     Core._.audit(S, env, null, 'Badge added', c.shortname, `${b.name}: earned on course completion; ${n} awarded to people who had already completed (server configuration)`);
     console.log(`Badge "${b.name}" in "${c.fullname}": ${n} awarded.`);
+    done[key] = Date.now(); store.save(S);
+  }
+}
+/* Once at start-up: open courses to their learners (server/site-admins.js `openCourses` [{course, run}]): every course of that
+   full or short name that is not archived becomes published and visible. The audit log lists what changed and, for anyone
+   enrolled who still cannot open it, why (inactive account, role without course access). */
+function openCoursesAtStart(list) {
+  const done = S.site.coursesOpened || (S.site.coursesOpened = {});
+  const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
+  for (const {course, run} of list || []) {
+    const key = norm(course) + (run ? ' #' + run : ''); if (done[key]) continue;
+    const found = S.courses.filter(c => c.status !== 'archived' && (norm(c.fullname) === norm(course) || norm(c.shortname) === norm(course)));
+    if (!found.length) { Core._.audit(S, env, null, 'Start-up job skipped: open course', course, `No course that is not archived has this full or short name. Courses with similar names: ${S.courses.filter(c => /posh/i.test(c.fullname + c.shortname)).map(c => `${c.fullname} / ${c.shortname} [${c.status || 'published'}${c.visible ? '' : ', hidden'}${c.hr ? ', HR' : ''}] ${c.id}`).join('; ') || 'none'}`); done[key] = Date.now(); store.save(S); continue; }
+    for (const c of found) {
+      const changes = []; if ((c.status || 'published') !== 'published') { c.status = 'published'; changes.push('published'); } if (c.visible !== true) { c.visible = true; changes.push('made visible'); }
+      const h = Core.H(S, null), learners = S.enrol.filter(e => e.courseId === c.id && h.isLearner(c.id, e.userId));
+      const blocked = learners.map(e => [e.userId, Core.whyHidden(S, e.userId, c.id)]).filter(x => x[1]);
+      Core._.audit(S, env, null, 'Course opened to learners', c.shortname, `${c.fullname} (${c.id}${c.hr ? ', HR' : ''}): ${changes.join(', ') || 'already published and visible'}; ${learners.length} learners enrolled${blocked.length ? `; still cannot open it: ${blocked.slice(0, 20).map(([u, why]) => `${h.fullname(u)} (${why})`).join(', ')}` : '; all can open it'} (server configuration)`);
+    }
     done[key] = Date.now(); store.save(S);
   }
 }
@@ -458,6 +477,7 @@ if (!DEMO) try { deleteCoursesAtStart(siteConfig.deleteCourses); } catch (e) { c
 if (!DEMO) try { setTeamsAtStart(siteConfig.setTeams); } catch (e) { console.log('Setting teams failed: ' + e.message); }
 if (!DEMO) try { certDesignAtStart(siteConfig.certDesign); } catch (e) { console.log('Certificate design failed: ' + e.message); }
 if (!DEMO) try { addBadgeAtStart(siteConfig.addBadge); } catch (e) { console.log('Adding badges failed: ' + e.message); }
+if (!DEMO) try { openCoursesAtStart(siteConfig.openCourses); } catch (e) { console.log('Opening courses failed: ' + e.message); }
 if (!DEMO) try { makeHRAtStart(siteConfig.makeHR); } catch (e) { console.log('HR courses at start-up failed: ' + e.message); }
 if (!DEMO) try { setDueAtStart(siteConfig.setDue); } catch (e) { console.log('Due dates at start-up failed: ' + e.message); }
 if (!DEMO) try { mergeCoursesAtStart(siteConfig.mergeCourses); } catch (e) { console.log('Move learners at start-up failed: ' + e.message); }
@@ -1095,4 +1115,4 @@ if (require.main === module) {
   const stop = () => { try { store.save(S); } catch (x) {} process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
-module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
+module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};

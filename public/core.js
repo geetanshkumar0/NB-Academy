@@ -887,6 +887,17 @@ function checkBadges(S, env, uid, cid) {
   }
 }
 
+/* Why a person cannot open a course they are enrolled in ('' when they can). Used for the warnings administrators see on the
+   course and Participants pages, and by the start-up job openCourses. */
+function whyHidden(S, uid, cid) {
+  const h = H(S, uid), u = h.user(uid), c = h.course(cid);
+  if (!u) return 'no account'; if (u.suspended) return 'their account is inactive'; if (!c) return 'the course was deleted';
+  if (c.status === 'archived') return 'the course is archived'; if (c.status === 'draft') return 'the course is still a draft';
+  if (!c.visible) return 'the course is hidden from learners';
+  if (!h.enrolOf(cid, uid)) return 'they are not enrolled';
+  if (!h.has('course:view', cid)) return `their role in the course (${h.enrolOf(cid, uid).role}) does not allow viewing courses`;
+  return '';
+}
 const BADGE_ARTS = ['posh-certified']; // artwork drawn in public/js/base.js (BADGE_ART)
 const CERT_TEMPLATES = ['classic', 'modern', 'minimal', 'glass'];
 /* Every HR course issues a certificate on completion: add a certificate activity at the end if it has none */
@@ -2042,5 +2053,5 @@ function canReadFile(S, meId, fileId) {
 
 return {VERSION, TYPES, MANUAL, QTYPES, WS_PHASES, CAPS, BUILTIN_ROLES, ARRAYS, MAPS, H, seed, emptyState, defaultSite, OPS, run, login, authenticate, mfaRequired, view, canReadFile, modAccess, mayDownloadFile, DOC_SECONDS,
   gradeQ, correctText, reviewOf, parseCSV, csvGrid, sheetDay, dayText, joinBatches, fixLinks, HR_CERT_ART, hrCertDate, validateUserRows, backupCourse, OpError, clone, sha256, verifyAudit, DEFAULT_TEMPLATES, TEMPLATE_VARS, fill, linkTo, fmtD, renderEmail, emailPalette,
-  DEFAULT_PASSWORD, USERNAME_RE, sameName, findUser, TEAMS, teamsOf, normTeam, tidyData, normSiteUrl, linkedinUrl, CERT_TEMPLATES, personName, fullNameOf, parseQuestionRows, liveWhere, liveEnd, emailIcon:EI.iconPng, EMAIL_ICONS:EI.NAMES, setEmailIconUrl:fn => { emailIconUrl = fn; }, _:{hrCertificate, checkBadges, BADGE_ARTS, fmtD, joinBatches, emailLayoutFor:(S, subject, text) => emailLayout(S, '', subject, text, {}), OPS, op, need, req, str, D, notify, notifyT, queueEmail, log, audit, checkBadges, issueCert, checkPassword, modOf, courseOf, mustView, mustSeeMod, mustLearn, cleanFiles, makeToken, useToken, welcomeUser, assignCourse, applyRules, VIEW_HOOKS, SEED_HOOKS}};
+  DEFAULT_PASSWORD, USERNAME_RE, sameName, findUser, TEAMS, teamsOf, normTeam, tidyData, normSiteUrl, linkedinUrl, CERT_TEMPLATES, whyHidden, personName, fullNameOf, parseQuestionRows, liveWhere, liveEnd, emailIcon:EI.iconPng, EMAIL_ICONS:EI.NAMES, setEmailIconUrl:fn => { emailIconUrl = fn; }, _:{hrCertificate, checkBadges, BADGE_ARTS, fmtD, joinBatches, emailLayoutFor:(S, subject, text) => emailLayout(S, '', subject, text, {}), OPS, op, need, req, str, D, notify, notifyT, queueEmail, log, audit, checkBadges, issueCert, checkPassword, modOf, courseOf, mustView, mustSeeMod, mustLearn, cleanFiles, makeToken, useToken, welcomeUser, assignCourse, applyRules, VIEW_HOOKS, SEED_HOOKS}};
 });

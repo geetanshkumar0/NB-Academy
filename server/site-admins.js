@@ -245,6 +245,11 @@ module.exports = {
   addBadge: [
     {course:'PoSH Comprehensive V2', name:'PoSH Certified', art:'posh-certified', description:'Completed the PoSH (Prevention of Sexual Harassment) course.'},   // requested 4 Dec 2026, design A
   ],
+  // Once at start-up: make courses published and visible to their learners (full or short name); the audit log says what
+  // changed and who still cannot open it and why.
+  openCourses: [
+    {course:'PoSH Comprehensive V2', run:1},   // 4 Dec 2026, 5:40 pm: learners still could not see it
+  ],
   unenrolLearner: [
     'geetansh.kumar@nobroker.in',     // requested 10 Nov 2026
   ],

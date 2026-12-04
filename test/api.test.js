@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -2259,4 +2259,22 @@ test('My learning opens on "All": every assigned course together (HR courses inc
   const js = fs.readFileSync(path.join(__dirname, '../public/js/views-main.js'), 'utf8');
   assert.match(js, /const tab = p\.tab \|\| 'all', mine = myAssignments\(\);\n  const T = \[\['all', 'All', 'all'\]/);
   assert.match(js, /function myAssignments\(\) \{ return S\.enrol\.filter\(e => e\.userId === S\.me && h\.isLearner\(e\.courseId\) && h\.course\(e\.courseId\)\)/, 'no HR filter');
+});
+
+test('openCourses: a course learners cannot see is published and made visible once; why someone cannot open a course is explained', async () => {
+  const S = getState(), cat = S.courses[0].catId, now = Date.now();
+  S.courses.push({id:'c_op', fullname:'PoSH (open test)', shortname:'OPEN-TEST', catId:cat, summary:'', status:'draft', hr:true, sections:[{id:'s_op', name:'General', mods:[]}]});
+  S.enrol.push({id:'e_op1', courseId:'c_op', userId:'u4', role:'student', time:now, hr:true}, {id:'e_op2', courseId:'c_op', userId:'u5', role:'guest-ish', time:now, hr:true});
+  assert.equal(Core.whyHidden(S, 'u4', 'c_op'), 'the course is still a draft');
+  openCoursesAtStart([{course:'OPEN-TEST', run:1}, {course:'No such course'}]);
+  const c = S.courses.find(x => x.id === 'c_op'); assert.equal(c.status, 'published'); assert.equal(c.visible, true);
+  assert.equal(Core.whyHidden(S, 'u4', 'c_op'), '');
+  const a = S.audit.find(x => x.action === 'Course opened to learners' && x.target === 'OPEN-TEST'); assert.match(a.detail, /published, made visible/);
+  assert.ok(S.audit.some(x => x.action === 'Start-up job skipped: open course' && x.target === 'No such course'));
+  const asha = await login('asha'); assert.ok((await call('GET', '/api/state', null, asha)).json.state.courses.some(x => x.id === 'c_op'), 'the learner sees it now');
+  c.visible = undefined; assert.equal(Core.whyHidden(S, 'u4', 'c_op'), 'the course is hidden from learners', 'an unset visibility counts as hidden');
+  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /openCourses: \[\s*\{course:'PoSH Comprehensive V2', run:1\}/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../public/js/views-course.js'), 'utf8'), /Learners cannot open this course: \$\{shut\}/);
+  S.enrol = S.enrol.filter(e => e.courseId !== 'c_op'); S.courses = S.courses.filter(x => x.id !== 'c_op');
+  for (const id of Object.keys(S.mods)) if (S.mods[id].courseId === 'c_op') delete S.mods[id];
 });
