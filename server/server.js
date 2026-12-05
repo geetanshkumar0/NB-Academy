@@ -458,13 +458,13 @@ function setNamesAtStart(list) {
 function markCompletedAtStart(list) {
   const done = S.site.markedCompleted || (S.site.markedCompleted = {});
   const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
-  for (const {email, course} of list || []) {
-    const key = norm(email) + ' / ' + norm(course); if (done[key]) continue;
+  for (const {email, course, fullScore} of list || []) {
+    const key = norm(email) + ' / ' + norm(course) + (fullScore ? ' / 100%' : ''); if (done[key]) continue;
     const u = S.users.find(x => norm(x.email) === norm(email)), live = S.courses.filter(c => c.status !== 'archived');
     let cs = live.filter(c => norm(c.shortname) === norm(course)); if (!cs.length) cs = live.filter(c => norm(c.fullname) === norm(course));
     const admin = S.users.find(x => x.builtinAdmin && !x.suspended) || S.users.find(x => x.admin && !x.suspended);
     if (!u || cs.length !== 1 || !admin) { Core._.audit(S, env, null, 'Start-up job skipped: mark completed', `${email} / ${course}`, `${u ? '' : 'no account with this email; '}${cs.length} courses match${admin ? '' : '; no administrator'}`); done[key] = Date.now(); store.save(S); continue; }
-    try { mutate(() => Core._.OPS.markCompleted(S, Core.H(S, admin.id), {cid:cs[0].id, userId:u.id}, env)); }
+    try { mutate(() => Core._.OPS.markCompleted(S, Core.H(S, admin.id), {cid:cs[0].id, userId:u.id, fullScore:!!fullScore}, env)); }
     catch (e) { Core._.audit(S, env, null, 'Start-up job skipped: mark completed', `${email} / ${course}`, e.message); }
     (S.site.markedCompleted ||= {})[key] = Date.now(); store.save(S);
   }

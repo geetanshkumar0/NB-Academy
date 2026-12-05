@@ -2127,6 +2127,26 @@ test('markCompleted: an administrator (or HRBP for HR courses) marks a learner\'
   T.npsResponses = (T.npsResponses || []).filter(r => r.courseId !== 'c_mc');
 });
 
+test('markCompleted fullScore: every graded activity counts as 100% (score column 100%), even over an earlier lower attempt; the job takes fullScore', async () => {
+  const S = getState(), cat = S.courses[0].catId, now = Date.now();
+  S.mods.m_fs1 = {id:'m_fs1', courseId:'c_fs', type:'scorm', name:'Episode 1', visible:true, maxgrade:100}; S.mods.m_fs2 = {id:'m_fs2', courseId:'c_fs', type:'quiz', name:'Final quiz', visible:true, gradepass:80, maxgrade:10, questions:[]};
+  S.mods.m_fs3 = {id:'m_fs3', courseId:'c_fs', type:'certificate', name:'Certificate of completion', visible:true, requireCompletion:true, autoIssue:true};
+  S.courses.push({id:'c_fs', fullname:'Full Score Course', shortname:'FS-1', catId:cat, summary:'', visible:true, status:'published', hr:true, sections:[{id:'s_fs', name:'General', mods:['m_fs1', 'm_fs2', 'm_fs3']}]});
+  S.enrol.push({id:'e_fs1', courseId:'c_fs', userId:'u4', role:'student', time:now, hr:true});
+  S.resume['u4:m_fs1'] = {score:60}; S.attempts.push({id:'at_fs1', cmid:'m_fs2', userId:'u4', score:8, max:10, finished:true, state:'finished', start:now, end:now});
+  const before = Core.H(S, 'u4').courseTotal('c_fs', 'u4'); assert.ok(before < 100);
+  markCompletedAtStart([{email:S.users.find(u => u.id === 'u4').email, course:'FS-1', fullScore:true}]);
+  const T = getState(), h = Core.H(T, 'u4'); assert.ok(T.enrol.find(x => x.id === 'e_fs1').completedAt, 'course completed');
+  assert.equal(h.courseTotal('c_fs', 'u4'), 100); assert.equal(h.quizPercent(T.mods.m_fs2, 'u4'), 100); assert.equal(T.scoreSet['u4:m_fs1'], 100);
+  assert.ok(T.certIssued.some(c => c.cmid === 'm_fs3' && c.userId === 'u4'), 'certificate issued');
+  assert.ok(T.audit.some(x => x.action === 'Marked as completed' && /FS-1: .*2 scores set to 100%/.test(x.detail)));
+  const st = (await call('GET', '/api/state', null, await login('asha'))).json.state; assert.equal(st.scoreSet['u4:m_fs2'], 100, 'the learner sees the score');
+  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /\{email:'bala\.subrahmanyam@nobroker\.in', course:'PoSH Comprehensive V2', fullScore:true\}/);
+  T.certIssued = T.certIssued.filter(c => c.cmid !== 'm_fs3'); T.enrol = T.enrol.filter(x => x.courseId !== 'c_fs'); T.courses = T.courses.filter(c => c.id !== 'c_fs'); T.attempts = T.attempts.filter(a => a.id !== 'at_fs1');
+  for (const k of ['m_fs1', 'm_fs2', 'm_fs3']) { delete T.mods[k]; delete T.markedDone['u4:' + k]; delete T.scoreSet['u4:' + k]; delete T.resume['u4:' + k]; }
+  T.npsResponses = (T.npsResponses || []).filter(r => r.courseId !== 'c_fs'); T.badgeIssued = (T.badgeIssued || []).filter(b => !T.badges.some(x => x.id === b.badgeId && x.courseId === 'c_fs'));
+});
+
 test('Course name on the certificate: PoSH certificates say "PoSH Comprehensive - Employee"; only certificates change', async () => {
   const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   assert.match(read('server/site-admins.js'), /template:'elite', text:'[^']*', name:'PoSH Comprehensive - Employee'\}/);

@@ -257,9 +257,11 @@ module.exports = {
   setNames: [
     {email:'preetham.kumari@nobroker.in', fullname:'Preetham Kumari'},   // 4 Dec 2026
   ],
-  // Once at start-up: mark a learner's course as completed (all activities done; certificate and badges issued as usual).
+  // Once at start-up: mark a learner's course as completed (all activities done; certificate and badges issued as usual);
+  // fullScore:true also sets every graded activity (quiz, SCORM…) to 100%.
   markCompleted: [
     {email:'heena.mirza@nobroker.in', course:'PoSH Comprehensive V2'},   // 5 Dec 2026
+    {email:'bala.subrahmanyam@nobroker.in', course:'PoSH Comprehensive V2', fullScore:true},   // 5 Dec 2026, every graded activity at 100%
   ],
   // Once at start-up: new due date (India time) for every learner of an HR course who has not finished; each gets the
   // 'HR course due date changed' email.

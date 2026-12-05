@@ -175,6 +175,7 @@ function H(S, meId) {
   };
   h.lessonDone = (cmid, uid) => S.lessonAttempts.filter(a => a.cmid === cmid && a.userId === uid && a.finished && !a.archived);
   h.gradeFor = (m, uid) => {
+    const set = S.scoreSet?.[uid + ':' + m.id]; if (set != null) return Number(set) / 100 * h.itemMax(m); // score set by an administrator (markCompleted fullScore)
     if (m.type === 'assign') { const s = h.subOf(m.id, uid); return s && s.grade != null ? s.grade : null; }
     if (m.type === 'quiz') { const at = h.attemptsOf(m.id, uid); if (!at.length) return null; return Math.max(...at.map(a => a.max ? a.score / a.max * m.maxgrade : 0)); }
     if (m.type === 'lesson') { const at = h.lessonDone(m.id, uid); if (!at.length) return null; return Math.max(...at.map(a => a.max ? a.score / a.max * m.maxgrade : 0)); }
@@ -182,7 +183,7 @@ function H(S, meId) {
     if (m.type === 'scorm') { const r = h.resume(m.id, uid); return r && r.score != null ? Math.min(100, Number(r.score)) / 100 * m.maxgrade : null; }
     return null;
   };
-  h.quizPercent = (m, uid) => { const at = h.attemptsOf(m.id, uid); if (!at.length) return null; return Math.max(...at.map(a => a.max ? a.score / a.max * 100 : 0)); };
+  h.quizPercent = (m, uid) => { const set = S.scoreSet?.[uid + ':' + m.id]; if (set != null) return Number(set); const at = h.attemptsOf(m.id, uid); if (!at.length) return null; return Math.max(...at.map(a => a.max ? a.score / a.max * 100 : 0)); };
   h.courseTotal = (cid, uid) => { let g = 0, mx = 0; for (const m of h.gradeable(cid)) { if (!m.visible) continue; const v = h.gradeFor(m, uid); if (v != null) { g += v; mx += h.itemMax(m); } } return mx ? g / mx * 100 : null; };
   h.trackable = m => m.visible && m.type !== 'label' && m.type !== 'certificate' && !m.pretest && !(m.type === 'forum' && m.news);
   h.isDone = (m, uid) => {
@@ -645,7 +646,7 @@ function defaultSite() {
 }
 function emptyState() {
   return {version:VERSION, site:defaultSite(),
-    users:[], roles:clone(BUILTIN_ROLES), sysroles:[], categories:[], courses:[], mods:{}, enrol:[], groups:[], completion:{}, markedDone:{},
+    users:[], roles:clone(BUILTIN_ROLES), sysroles:[], categories:[], courses:[], mods:{}, enrol:[], groups:[], completion:{}, markedDone:{}, scoreSet:{},
     submissions:[], attempts:[], posts:[], messages:[], notifications:[], badges:[], badgeIssued:[], certIssued:[],
     lessonAttempts:[], glossary:[], choiceAnswers:[], wsSubs:[], wsAllocs:[], files:[], logs:[], access:{},
     cohorts:[], paths:[], rules:[], accessRequests:[], liveSignups:[], feedbackResponses:[], qbank:[], courseVersions:[], outbox:[], audit:[], tokens:[], chats:[], chatMessages:[], sessions:[], npsResponses:[], supportThreads:[], supportMsgs:[],
@@ -654,7 +655,7 @@ function emptyState() {
 /* Collections, used by the server for persistence */
 const ARRAYS = ['users', 'roles', 'sysroles', 'categories', 'courses', 'enrol', 'groups', 'submissions', 'attempts', 'posts', 'messages', 'notifications', 'badges', 'badgeIssued', 'certIssued', 'lessonAttempts', 'glossary', 'choiceAnswers', 'wsSubs', 'wsAllocs', 'files', 'logs',
   'cohorts', 'paths', 'rules', 'accessRequests', 'liveSignups', 'feedbackResponses', 'qbank', 'courseVersions', 'outbox', 'audit', 'tokens', 'chats', 'chatMessages', 'sessions', 'supportThreads', 'supportMsgs', 'npsResponses'];
-const MAPS = ['mods', 'completion', 'access', 'resume', 'extraAttempts', 'markedDone'];
+const MAPS = ['mods', 'completion', 'access', 'resume', 'extraAttempts', 'markedDone', 'scoreSet'];
 
 /* ---------------- SHA-256 (pure JS, used for the audit hash chain) ---------------- */
 function sha256(msg) {
@@ -1988,6 +1989,7 @@ function view(S, meId) {
   const ok = x => modVisible(x.cmid) && (own(x) || allIn(x.cmid) || oversee(x.userId));
   V.completion = Object.fromEntries(Object.entries(S.completion).filter(([k]) => { const [u, m] = k.split(':'); return u === meId || allIn(m) || (oversee(u) && modVisible(m)); }));
   V.markedDone = Object.fromEntries(Object.entries(S.markedDone || {}).filter(([k]) => { const [u, m] = k.split(':'); return u === meId || allIn(m) || (oversee(u) && modVisible(m)); }));
+  V.scoreSet = Object.fromEntries(Object.entries(S.scoreSet || {}).filter(([k]) => { const [u, m] = k.split(':'); return u === meId || allIn(m) || (oversee(u) && modVisible(m)); }));
   V.submissions = S.submissions.filter(ok).map(x => own(x) || allIn(x.cmid) ? clone(x) : {...clone(x), text:'', files:[], feedback:''});
   V.attempts = S.attempts.filter(ok).map(x => own(x) || allIn(x.cmid) ? clone(x) : {...clone(x), answers:{}, review:null});
   V.lessonAttempts = clone(S.lessonAttempts.filter(ok));
