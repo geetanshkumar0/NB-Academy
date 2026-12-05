@@ -887,3 +887,22 @@ Object.assign(A, {fbCsv: () => {
 document.addEventListener('change', e => { if (e.target.dataset?.change === 'fbCourse') { (ui.fb ||= {course:'', q:''}).course = e.target.value; render(); } });
 document.addEventListener('input', e => { if (e.target.id !== 'fb-q') return; (ui.fb ||= {course:'', q:''}).q = e.target.value; const pos = e.target.selectionStart; clearTimeout(ui.fbT);
   ui.fbT = setTimeout(() => { render(); const i = document.getElementById('fb-q'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }, 250); });
+
+/* Mark completed: one course (data-c) or a choice of the person's unfinished HR courses */
+Object.assign(A, {markDone: d => {
+  const u = h.user(d.u); if (!u) return;
+  const open = d.c ? [h.course(d.c)].filter(Boolean) : S.enrol.filter(e => e.userId === u.id && !e.completedAt && h.course(e.courseId)?.hr && h.isLearner(e.courseId, u.id)).map(e => h.course(e.courseId));
+  if (!open.length) return toast('Nothing left to complete.');
+  openModal(`Mark as completed for ${fullname(u)}?`, `<form data-form="markDone" class="stack"><input type="hidden" name="u" value="${u.id}">
+    <p>Every activity in ${open.length === 1 ? `<b>${esc(open[0].fullname)}</b>` : 'the courses you choose'} counts as done for ${esc(fullname(u))}. The course is marked completed and the certificate is issued and emailed to them. What they already did stays on record.</p>
+    ${open.length > 1 ? `<div class="stack" style="gap:6px">${open.map(c => `<label class="check"><input type="checkbox" name="c_${c.id}" checked> ${esc(c.fullname)}</label>`).join('')}</div>` : `<input type="hidden" name="c_${open[0].id}" value="on">`}
+    <div class="mfoot"><button type="button" class="btn" data-act="closeModal">Cancel</button><button type="submit" class="btn primary">Mark completed</button></div></form>`);
+}});
+F.markDone = async d => {
+  const cids = Object.keys(d).filter(k => k.startsWith('c_') && d[k]).map(k => k.slice(2)); if (!cids.length) return toast('Choose a course.', true);
+  let last = null, certs = 0;
+  try { for (const cid of cids) { last = await B.op('markCompleted', {cid, userId:d.u}); if (last.result?.certificate) certs++; } }
+  catch (e) { return toast(e.message, true); }
+  if (last?.state) setState(last.state); closeModal(); render();
+  toast(`Marked completed: ${cids.length} course${cids.length === 1 ? '' : 's'}${certs ? ` · ${certs} certificate${certs === 1 ? '' : 's'} issued` : ''}`);
+};

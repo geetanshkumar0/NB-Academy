@@ -341,7 +341,7 @@ VIEWS.hrpeople = () => {
       <td><b>${esc(fullname(u))}</b><br><span class="muted small">${esc(u.email || '')}</span></td><td class="mono small">${esc(u.empId || '—')}</td><td class="small">${esc(u.department || '—')}</td><td class="small">${esc(u.doj || '—')}</td>
       <td>${u.suspended ? '<span class="chip">Inactive</span>' : u.hrTemp ? '<span class="chip warn">Temporary</span>' : '<span class="chip">Employee</span>'}</td>
       <td>${rows.map(r => `<span class="chip ${HR_STATUS[r.status]?.[1] || ''}" title="${esc(HR_STATUS[r.status]?.[0] || '')}${r.e.due ? ' · due ' + esc(hrD(r.e.due)) : ''}">${esc(r.c.shortname)} · ${esc(HR_STATUS[r.status]?.[0] || r.status)}</span>`).join(' ')}</td>
-      <td><button class="btn sm danger" data-act="hrRemoveOne" data-id="${u.id}">Remove</button></td></tr>`).join('') || `<tr><td colspan="8" class="empty">${all.length ? 'Nobody matches these filters.' : 'Nobody has been assigned an HR course yet.'}</td></tr>`}
+      <td><div class="tools">${rows.some(r => r.status !== 'completed') ? `<button class="btn sm" data-act="markDone" data-u="${u.id}">Mark completed</button>` : ''}<button class="btn sm danger" data-act="hrRemoveOne" data-id="${u.id}">Remove</button></div></td></tr>`).join('') || `<tr><td colspan="8" class="empty">${all.length ? 'Nobody matches these filters.' : 'Nobody has been assigned an HR course yet.'}</td></tr>`}
     </tbody></table></div>${list.length > 1000 ? `<p class="muted small">Showing the first 1,000. Search or filter to find others.</p>` : ''}`;
 };
 // HR Analytics and its download share these filters: course, status, assigned by, team, account kind, date of joining from/to

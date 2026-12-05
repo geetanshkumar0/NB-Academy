@@ -2432,3 +2432,9 @@ test('HR sheet and bulk upload: Business Unit is the person\'s team (added to th
   rohan.department = was; S.site.teams = teams0; S.enrol = S.enrol.filter(e => e.userId !== nu.id); S.users = S.users.filter(u => u.id !== nu.id);
 });
 
+
+test('Mark completed button on HR Participants (people list and course list) and, for administrators, on course Participants', () => {
+  const ws = fs.readFileSync(path.join(__dirname, '../public/js/views-workspaces.js'), 'utf8'), vc = fs.readFileSync(path.join(__dirname, '../public/js/views-course.js'), 'utf8'), ax = fs.readFileSync(path.join(__dirname, '../public/js/actions-ext.js'), 'utf8');
+  assert.match(ws, /data-act="markDone" data-u="\$\{u\.id\}">Mark completed</); assert.match(vc, /data-act="markDone" data-u="\$\{u\.id\}" data-c="\$\{c\.id\}">Mark completed</);
+  assert.match(ax, /F\.markDone = async d => \{[\s\S]*?B\.op\('markCompleted', \{cid, userId:d\.u\}\)/);
+});
