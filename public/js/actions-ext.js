@@ -472,10 +472,11 @@ ${validations}</worksheet>`;
   // HR course assignment: People sheet (Full name | Email | Team, team from a dropdown) and Instructions
   function hrTemplate() {
     const courses = S.courses.filter(c => c.hr && c.status === 'published').map(c => c.fullname), n = 2000;
-    const validations = `<dataValidations count="1"><dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="Course Name" error="Choose an HR course from the list." sqref="E2:E${n}"><formula1>Lists!$A$2:$A$${Math.max(2, courses.length + 1)}</formula1></dataValidation></dataValidations>`;
-    const people = sheet([[{v:'Emp ID', s:1}, {v:'Emp Email', s:1}, {v:'Full Name', s:1}, {v:'Date Of Joining', s:1}, {v:'Course Name', s:1}]], {widths:[14, 36, 30, 18, 36], freeze:true, validations, textCols:[0, 3]});
+    const validations = `<dataValidations count="1"><dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="Course Name" error="Choose an HR course from the list." sqref="F2:F${n}"><formula1>Lists!$A$2:$A$${Math.max(2, courses.length + 1)}</formula1></dataValidation></dataValidations>`;
+    const people = sheet([[{v:'Emp ID', s:1}, {v:'Emp Email', s:1}, {v:'Full Name', s:1}, {v:'Business Unit', s:1}, {v:'Date Of Joining', s:1}, {v:'Course Name', s:1}]], {widths:[14, 36, 30, 22, 18, 36], freeze:true, validations, textCols:[0, 4]});
     const instr = sheet([[{v:'How to fill in the People sheet', s:2}], [''], [{v:'Column', s:1}, {v:'What to enter', s:1}, {v:'Example', s:1}],
       ['Emp ID', 'Optional. Kept on the account.', 'E1024'], ['Emp Email', 'Work email address (required).', 'kavya.nair@nobroker.in'], ['Full Name', 'Required for people new to the site.', 'Kavya Nair'],
+      ['Business Unit', 'The person\'s team. A team not on the site yet is added.', 'Tenant Sales'],
       ['Date Of Joining', 'Optional. Day first, e.g. 27/11/2026. Puts the person in the joining batches (Nov 2026 joiners, 27 Nov 2026 joiners).', '27/11/2026'],
       ['Course Name', 'The HR course (pick from the list). Empty: the course chosen on the upload screen.', courses[0] || ''], [''],
       ['Notes', 'One person and course per row. Keep the header row as it is. The same columns as the HR Google Sheet.', ''],

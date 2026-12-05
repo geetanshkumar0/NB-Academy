@@ -2373,3 +2373,21 @@ test('Elite certificate (NoBroker navy and gold): background picture, wording, s
   assert.match(read('server/server.js'), /template:r\.course\?\.certTemplate \|\| \(r\.course\?\.hr \? 'hr' : cs\.template\)/, 'an HR course may choose its design');
   assert.match(read('server/site-admins.js'), /\{course:'PoSH Comprehensive V2', template:'elite', text:'In recognition of successfully completing the training on the Prevention of Sexual Harassment/);
 });
+
+test('HR sheet and bulk upload: Business Unit is the person\'s team (added to the team list when new, an existing person updated)', async () => {
+  const S = getState(), hrc = S.courses.find(c => c.hr && c.status === 'published'), hema = S.users.find(u => u.username === 'hema'), rohan = S.users.find(u => u.username === 'rohan');
+  const teams0 = Core.teamsOf(S).slice(), was = rohan.department;
+  const env = {now:() => Date.now(), uid:p => p + Math.random().toString(36).slice(2, 10), hash:() => ({password:'x'}), defaultPassword:'Welcome@1'};
+  S.site.hrSheet = {...(S.site.hrSheet || {}), started:Date.now(), done:{}, failed:{}, by:hema.id};
+  const values = [['Emp ID', 'Emp Email', 'Full Name', 'Business Unit', 'Date Of Joining', 'Course Name'],
+    ['NB1', 'bu.newperson@corp.example', 'BU New Person', 'Tenant  servicing', '', hrc.fullname],
+    ['NB2', rohan.email, 'Rohan Mehta', 'Field Monetisation', '', hrc.fullname]];
+  Core.hrSheetApply(S, env, values);
+  const nu = S.users.find(u => u.email === 'bu.newperson@corp.example'); assert.ok(nu, 'assigned'); assert.equal(nu.department, 'Tenant servicing', 'new team, as written (spaces tidied)');
+  assert.ok(Core.teamsOf(S).includes('Tenant servicing')); assert.equal(rohan.department, 'Field Monetisation', 'existing person updated');
+  assert.ok(S.audit.some(x => x.action === 'Team changed' && /HR sheet, Business Unit/.test(x.detail || '')));
+  const up = Core.hrUploadRows(S, [['Emp ID', 'Emp Email', 'Full Name', 'Business Unit', 'Date Of Joining', 'Course Name'], ['', 'x@corp.example', 'X Y', 'HomeStore', '', hrc.fullname]], {cid:hrc.id});
+  assert.equal((up.rows || up.people || up)[0]?.team ?? up.rows?.[0]?.team, 'HomeStore');
+  assert.match(fs.readFileSync(path.join(__dirname, '../public/js/actions-ext.js'), 'utf8'), /\{v:'Business Unit', s:1\}/, 'in the upload template');
+  rohan.department = was; S.site.teams = teams0; S.enrol = S.enrol.filter(e => e.userId !== nu.id); S.users = S.users.filter(u => u.id !== nu.id);
+});

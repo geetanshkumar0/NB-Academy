@@ -193,6 +193,14 @@ op('setPersonas', (S, h, p, env) => {
    once all their HR courses are past due, whether completed or not. Their records, certificates and reports stay. */
 const HR_DAYS = 7, HR_REMIND = [2, 1];
 const hrDueText = t => fmtD(t);
+/* A team named in an HR sheet or upload (Business Unit): the site's own spelling when it exists (case and spaces ignored),
+   otherwise added to the team list. '' for an empty name. */
+function hrTeam(S, env, raw) {
+  const name = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 80); if (!name) return '';
+  const key = t => String(t).toLowerCase().replace(/\s+/g, ' ').trim(), teams = Core.teamsOf(S), have = teams.find(t => key(t) === key(name));
+  if (have) return have;
+  S.site.teams = [...teams, name]; audit(S, env, null, 'Team added', name, 'from the HR sheet or upload (Business Unit)'); return name;
+}
 /* HR Participants: take people who have left the company out of every HR course at once. Records stay (as with
    "Remove from course"); queued HR emails to them are dropped; temporary accounts are made inactive; an administrator
    may also make a regular account inactive (`deactivate`). */
@@ -228,9 +236,10 @@ op('hrAssign', (S, h, p, env) => {
     let u = S.users.find(x => String(x.email || '').toLowerCase() === email), fresh = false;
     if (u && u.suspended && !u.hrTemp) { res.skipped.push({who:email, why:'This account is marked inactive'}); continue; }
     if (u && h.editsCourse(c.id, u.id)) { res.skipped.push({who:email, why:'Builds or manages this course'}); continue; }
+    const team = hrTeam(S, env, raw.team);
+    if (u && team && u.department !== team && !u.admin) { const was = u.department || ''; u.department = team; audit(S, env, h.meId, 'Team changed', personName(u), `${was || 'none'} → ${team} (HR assignment)`); }
     if (!u) {
       if (!name) { res.skipped.push({who:email, why:'Name is missing'}); continue; }
-      let team = ''; try { team = Core.normTeam(S, raw.team); } catch (e) { team = ''; }
       const base = (email.split('@')[0].replace(/[^A-Za-z0-9._-]/g, '') || 'employee').slice(0, 50); let un = base;
       for (let k = 2; Core.findUser(S, un); k++) un = `${base}${k}`;
       u = {id:env.uid('u'), firstname:name.slice(0, 200), lastname:'', username:un, email, department:team, admin:false, created:now, hrTemp:true, mustChangePassword:true, createdBy:h.meId,
@@ -259,7 +268,7 @@ op('hrAssign', (S, h, p, env) => {
 });
 /* ---------- HR courses from a Google Sheet ----------
    The server reads the sheet (Emp ID | Emp Email | Full Name | Business Unit | Date Of Joining | Course Name; columns found by
-   their titles, Business Unit ignored) every 5 minutes and passes the rows here. Each email + course is assigned once (cfg.done).
+   their titles; Business Unit is the person's team) every 5 minutes and passes the rows here. Each email + course is assigned once (cfg.done).
    The first read after switching on only records the rows already there, unless "assign those too" was chosen (cfg.started).
    A joining date in the future waits for that day. A row that cannot be assigned is reported and retried only once it changes. */
 const HR_TZ_MIN = 330; // dates in the sheet are Indian dates
@@ -272,7 +281,7 @@ function hrSheetApply(S, env, values, o = {}) {
   const hi = rows.slice(0, 10).findIndex(r => r.some(v => /e-?mail/i.test(String(v))));
   if (hi < 0) throw new OpError('The sheet needs a header row: Emp ID, Emp Email, Full Name, Date Of Joining, Course Name.', 400);
   const head = rows[hi].map(v => String(v).trim().toLowerCase()), col = re => head.findIndex(v => re.test(v));
-  const C = {email:col(/e-?mail/), name:col(/^(full ?name|name|employee name|emp name)$/), id:col(/^(emp(loyee)? ?(id|code|no\.?|number))$/), doj:col(/joining|^doj$/), course:col(/course/)};
+  const C = {email:col(/e-?mail/), name:col(/^(full ?name|name|employee name|emp name)$/), id:col(/^(emp(loyee)? ?(id|code|no\.?|number))$/), doj:col(/joining|^doj$/), course:col(/course/), team:col(/^(business ?unit|bu|team|team ?name|department)$/)};
   const missing = [['Emp Email', C.email], ['Course Name', C.course]].filter(x => x[1] < 0).map(x => x[0]);
   if (missing.length) throw new OpError(`The sheet has no ${missing.join(' or ')} column.`, 400);
   const now = env.now(), t = new Date(now + HR_TZ_MIN * 6e4), today = ymd(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate());
@@ -284,6 +293,8 @@ function hrSheetApply(S, env, values, o = {}) {
     const rowNo = hi + k + 2, cell = i => i < 0 ? '' : String(r[i] ?? '').trim();
     if (!r.some(v => String(v).trim() !== '')) return; res.rows++;
     const email = cell(C.email).toLowerCase(), name = cell(C.name), empId = cell(C.id), dojRaw = C.doj < 0 ? '' : r[C.doj];
+    const teamRaw = cell(C.team);
+    if (teamRaw && !o.preview && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { const u0 = S.users.find(x => String(x.email || '').toLowerCase() === email); if (u0 && !u0.admin) { const t = hrTeam(S, env, teamRaw); if (t && u0.department !== t) { const was = u0.department || ''; u0.department = t; audit(S, env, null, 'Team changed', personName(u0), `${was || 'none'} → ${t} (HR sheet, Business Unit)`); } } }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return problem(rowNo, email || name || empId, 'No valid email address');
     const names = cell(C.course).split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
     if (!names.length) return problem(rowNo, email, 'Course Name is empty');
@@ -298,11 +309,11 @@ function hrSheetApply(S, env, values, o = {}) {
       if (doj && doj > today) { res.waiting.push({row:rowNo, who:email, course:c.fullname, on:dayText(doj)}); continue; }
       const u = S.users.find(x => String(x.email || '').toLowerCase() === email);
       if (u && hb.enrolOf(c.id, u.id)) { if (!o.preview) { done[key] = now; if (doj) joinBatches(S, env, c.id, u.id, doj); } res.already++; continue; }
-      const sig = JSON.stringify([email, name, empId, String(dojRaw ?? '')]);
+      const sig = JSON.stringify([email, name, empId, String(dojRaw ?? ''), teamRaw]);
       if (failed[key]?.sig === sig) { problem(rowNo, email, failed[key].why); continue; }
       const one = {row:rowNo, who:email, name, course:c.fullname, key, sig};
       res.assign.push(one); if (!groups.has(c.id)) groups.set(c.id, []);
-      groups.get(c.id).push({...one, fullname:name, email, empId, doj:doj ? dayText(doj) : ''});
+      groups.get(c.id).push({...one, fullname:name, email, empId, team:teamRaw, doj:doj ? dayText(doj) : ''});
     }
   });
   if (!o.preview) {
@@ -327,7 +338,7 @@ function hrUploadRows(S, grid, o = {}) {
   const hi = rows.slice(0, 10).findIndex(r => r.some(v => /e-?mail/i.test(v)));
   if (hi < 0) return {rows:[], errors:['The file needs a header row: Emp ID, Emp Email, Full Name, Date Of Joining, Course Name.']};
   const head = rows[hi].map(v => v.toLowerCase()), col = re => head.findIndex(v => re.test(v));
-  const C = {email:col(/e-?mail/), name:col(/^(full ?name|name|employee name|emp name)$/), id:col(/^(emp(loyee)? ?(id|code|no\.?|number))$/), doj:col(/joining|^doj$/), course:col(/course/), team:col(/^team$|^department$/)};
+  const C = {email:col(/e-?mail/), name:col(/^(full ?name|name|employee name|emp name)$/), id:col(/^(emp(loyee)? ?(id|code|no\.?|number))$/), doj:col(/joining|^doj$/), course:col(/course/), team:col(/^(business ?unit|bu|team|team ?name|department)$/)};
   const hrCourses = S.courses.filter(c => c.hr && c.status !== 'archived'), dflt = o.cid && hrCourses.find(c => c.id === o.cid), seen = new Set(), out = [];
   rows.slice(hi + 1).forEach((r, k) => {
     if (!r.some(v => v !== '')) return;

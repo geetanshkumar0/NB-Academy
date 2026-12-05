@@ -251,7 +251,7 @@ const hrChip = st => `<span class="chip ${HR_STATUS[st]?.[1] || ''}">${HR_STATUS
 function hrTabs(on, actions = '') {
   return `<div class="spread" style="align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:18px">${h.hrAccess() ? `<nav class="tabs" aria-label="HR" style="margin:0;flex:1"><button class="tab ${on === 'courses' ? 'on' : ''}" data-go="hrcourses">Courses</button><button class="tab ${on === 'people' ? 'on' : ''}" data-go="hrpeople">Participants</button><button class="tab ${on === 'analytics' ? 'on' : ''}" data-go="hranalytics">HR Analytics</button><button class="tab ${on === 'sheet' ? 'on' : ''}" data-go="hrsheet">Google Sheet</button></nav>` : '<span></span>'}<div class="row" style="gap:8px">${actions}</div></div>`;
 }
-// Google Sheet sync: the sheet HR keeps (Emp ID | Emp Email | Full Name | Business Unit | Date Of Joining | Course Name), read every 5 minutes
+// Google Sheet sync: the sheet HR keeps (Emp ID | Emp Email | Full Name | Business Unit (team) | Date Of Joining | Course Name), read every 5 minutes
 const hrWhen = t => t ? `${hrD(t)}, ${fmtTime(t)}` : '';
 function hrSheetResult(r) {
   const list = (title, xs, f) => xs.length ? `<div><b>${title} (${xs.length})</b><div class="tw" style="margin-top:6px;max-height:240px;overflow:auto"><table><tbody>${xs.slice(0, 200).map(f).join('')}</tbody></table></div></div>` : '';
@@ -299,7 +299,7 @@ function hrSheetPanel() {
     </div><div class="stack">
     <section class="block"><header><h2>Sheet format</h2></header><div class="bb small stack" style="gap:8px">
       <p style="margin:0">A header row with these titles (any order):</p>
-      <table><tbody><tr><td><b>Emp ID</b></td><td>Kept on the account.</td></tr><tr><td><b>Emp Email</b></td><td>Required. One course per person is assigned once.</td></tr><tr><td><b>Full Name</b></td><td>Required for people new to ${esc(S.site.name)}.</td></tr><tr><td><b>Business Unit</b></td><td class="muted">Not used.</td></tr><tr><td><b>Date Of Joining</b></td><td>The course is assigned on this day (today or earlier: straight away). Empty: straight away.</td></tr><tr><td><b>Course Name</b></td><td>Required. The HR course's full or short name; several separated by commas.</td></tr></tbody></table>
+      <table><tbody><tr><td><b>Emp ID</b></td><td>Kept on the account.</td></tr><tr><td><b>Emp Email</b></td><td>Required. One course per person is assigned once.</td></tr><tr><td><b>Full Name</b></td><td>Required for people new to ${esc(S.site.name)}.</td></tr><tr><td><b>Business Unit</b></td><td>The person's team. A team not on ${esc(S.site.name)} yet is added; an existing person's team is updated to match.</td></tr><tr><td><b>Date Of Joining</b></td><td>The course is assigned on this day (today or earlier: straight away). Empty: straight away.</td></tr><tr><td><b>Course Name</b></td><td>Required. The HR course's full or short name; several separated by commas.</td></tr></tbody></table>
       <p class="muted" style="margin:0">HR courses: ${S.courses.filter(c => c.hr && c.status === 'published').map(c => `${esc(c.fullname)} (${esc(c.shortname)})`).join(', ') || 'none published yet'}.</p>
     </div></section></div></div>`;
 }
