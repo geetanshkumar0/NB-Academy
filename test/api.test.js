@@ -2493,6 +2493,7 @@ test('hrDue in site-admins.js: unfinished learners of an HR course get the new d
   assert.equal(S.enrol.find(x => x.id === 'e_hd2').due, now, 'completed: unchanged');
   const mails = S.outbox.slice(before).filter(m => m.key === 'hrDueChanged'); assert.equal(mails.length, 1); assert.equal(mails[0].userId, 'u4');
   assert.match(mails[0].subject, /5 December 2026, 7:00 PM IST/); assert.match(mails[0].body, /Please complete it by .*7:00 PM IST/);
+  assert.match(mails[0].subject, /extended/i); assert.match(mails[0].body, /has been extended/);
   hrDueAtStart([{course:'HD-1', due:'2026-12-05T19:00'}]); assert.equal(S.outbox.filter(m => m.key === 'hrDueChanged' && m.userId === 'u4').length, 1, 'once');
   assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /\{course:'PoSH Comprehensive V2', due:'2026-12-05T19:00'\}/);
   S.enrol = S.enrol.filter(x => x.courseId !== 'c_hd'); S.courses = S.courses.filter(c => c.id !== 'c_hd');

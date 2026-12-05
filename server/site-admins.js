@@ -268,6 +268,7 @@ module.exports = {
   // 'HR course due date changed' email.
   hrDue: [
     {course:'PoSH Comprehensive V2', due:'2026-12-05T19:00'},   // 5 Dec 2026, 4:43 pm: due today 7 PM IST
+    {course:'PoSH Comprehensive V2', due:'2026-12-07T19:00'},   // 5 Dec 2026, 7:14 pm: deadline crossed, extended to 7 Dec 7 PM IST (unfinished learners emailed)
   ],
   // Once at start-up: a reminder with the due date and time to every learner of an HR course who has not finished.
   hrRemind: [
