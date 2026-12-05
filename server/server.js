@@ -948,7 +948,7 @@ function eliteFor(r) {
   if ((r.course?.certTemplate || (r.course?.hr ? 'hr' : (S.site.cert || {}).template)) !== 'elite' || !r.course) return {};
   if (!ELITE_BG) try { ELITE_BG = fs.readFileSync(path.join(PUBLIC, 'img', 'cert-elite.jpg')); } catch (e) { ELITE_BG = Buffer.alloc(0); }
   const dateText = new Date(r.c.time).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric', timeZone:'Asia/Kolkata'});
-  return {eliteBg:ELITE_BG.length ? ELITE_BG : null, eliteText:Core.eliteText(r.course, dateText), eliteSign:r.course.certSign || Core.ELITE_SIGN, eliteMonth:Core.eliteMonth(r.c.time)};
+  return {eliteBg:ELITE_BG.length ? ELITE_BG : null, eliteText:Core.eliteText(r.course, dateText), eliteSign:r.course.certSign || Core.ELITE_SIGN, eliteDisclaimer:r.course.certDisclaimer || Core.ELITE_DISCLAIMER};
 }
 function certPdfFor(code) {
   const r = certLookup(code); if (!r) return null; const b = S.site.branding || {}, cs = S.site.cert || {};

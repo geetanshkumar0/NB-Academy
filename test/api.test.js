@@ -2363,9 +2363,9 @@ test('Elite certificate (NoBroker navy and gold): background picture, wording, s
   const {certificatePdf} = require('../server/pdf.js'), bg = fs.readFileSync(path.join(__dirname, '../public/img/cert-elite.jpg'));
   const c = {fullname:'PoSH Comprehensive V2', certText:'In recognition of successfully completing the PoSH training.'};
   const pdf = certificatePdf({site:'NB Academy', name:'Preetham Kumari', course:c.fullname, date:'x', code:'XB985C8D4F', template:'elite', verifyUrl:'https://lms.nbacademy.in/cert/XB985C8D4F',
-    eliteBg:bg, eliteText:Core.eliteText(c, '5 December 2026'), eliteSign:Core.ELITE_SIGN, eliteMonth:Core.eliteMonth(Date.UTC(2026, 11, 31, 20, 0))}).toString('latin1');
-  assert.match(pdf, /\/Subtype \/Image \/Width 1684 \/Height 1190/); assert.match(pdf, /\/Im1 Do/); assert.match(pdf, /\(Preetham Kumari\)/); assert.match(pdf, /\(Gaurav Garg\)/);
-  assert.match(pdf, /\(J A N U A R Y\)/, 'seal month in India time (31 Dec 20:00 UTC is 1 Jan IST)'); assert.match(pdf, /\(2 0 2 7\)/);
+    eliteBg:bg, eliteText:Core.eliteText(c, '5 December 2026'), eliteSign:Core.ELITE_SIGN, eliteDisclaimer:Core.ELITE_DISCLAIMER, dateText:'5 December 2026'}).toString('latin1');
+  assert.match(pdf, /\/Subtype \/Image \/Width 1684 \/Height 1190/); assert.match(pdf, /\/Im1 Do/); assert.match(pdf, /\(Preetham Kumari\)/); assert.doesNotMatch(pdf, /Gaurav Garg/, 'no signatory'); assert.doesNotMatch(pdf, /D E C E M B E R/, 'no month in the seal');
+  assert.match(pdf, /\(Date of issue 5 December 2026  -  Verification code XB985C8D4F/); assert.match(pdf, /digitally issued by NB Academy/);
   assert.equal(Core.eliteText({fullname:'X'}, '5 December 2026'), 'In recognition of successfully completing X on 5 December 2026.');
   const r = await fetch(`${base}/img/cert-elite.jpg`); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/jpeg');
   const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');

@@ -537,14 +537,13 @@ BODIES.workshop = (m, c) => {
 // HR courses: the HR certificate design (C.HR_CERT_ART, the same shapes as the PDF)
 /* Elite: NoBroker's navy-and-gold certificate (background art from their Canva design, our wording on top) */
 function eliteCertificateHTML(c, iss, who, url) {
-  const sign = c.certSign || C.ELITE_SIGN, d = fmtDateOnly(iss.time), my = C.eliteMonth(iss.time), sp = t => esc(t).split('').join(' ');
+  const sign = c.certSign || C.ELITE_SIGN, d = fmtDateOnly(iss.time);
   return `<div class="cert-elite" role="img" aria-label="Certificate of completion for ${esc(fullname(who))}">
     <div class="ce-of">C E R T I F I C A T E &nbsp; O F</div><div class="ce-big">COMPLETION</div>
     <div class="ce-to">proudly awarded to</div><div class="ce-name" style="--n:${fullname(who).length}">${esc(fullname(who))}</div><div class="ce-course" style="--n:${c.fullname.length}">${esc(c.fullname)}</div>
     <div class="ce-text">${esc(C.eliteText(c, d))}</div>
-    <div class="ce-seal"><span style="--m:${sp(my.month).length}">${sp(my.month)}</span><span style="--m:7">${sp(my.year)}</span></div>
-    ${sign?.name ? `<div class="ce-sign"><b>${esc(sign.name)}</b><span>${esc(sign.title || '')}</span></div>` : ''}
-    <div class="ce-fine">Verification code ${esc(iss.code)}${url ? ` · Verify at ${esc(url)}` : ''}</div></div>`;
+    ${sign?.name ? `<div class="ce-sign"><b>${esc(sign.name)}</b><span>${esc(sign.title || '')}</span></div>` : `<div class="ce-disc">${esc(c.certDisclaimer || C.ELITE_DISCLAIMER)}</div>`}
+    <div class="ce-fine">Date of issue ${esc(d)} · Verification code ${esc(iss.code)}${url ? ` · Verify at ${esc(url)}` : ''}</div></div>`;
 }
 function hrCertificateHTML(c, iss, who) {
   const A = C.HR_CERT_ART, L = A.logo, r = L.r, url = B.server ? `${location.origin}/cert/${iss.code}` : '';
