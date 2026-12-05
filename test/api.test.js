@@ -2489,3 +2489,8 @@ test('hrRemind in site-admins.js: one reminder with the due date and time to eve
   assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /hrRemind: \[\s*\{course:'PoSH Comprehensive V2', run:1\}/);
   S.enrol = S.enrol.filter(x => x.courseId !== 'c_hr9'); S.courses = S.courses.filter(c => c.id !== 'c_hr9');
 });
+
+test('Users list: an HRBP shows one "HRBP" chip, never "undefined"', () => {
+  const v = fs.readFileSync(path.join(__dirname, '../public/js/views-admin.js'), 'utf8');
+  assert.match(v, /moderator:'Content Moderator', hrbp:'HRBP'\}\[k\] \|\| esc\(k\)/); assert.match(v, /\['Team Lead', 'Content Moderator', 'Manager', 'HRBP'\]\.includes\(r\)/);
+});
