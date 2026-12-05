@@ -301,7 +301,7 @@ op('hrAssign', (S, h, p, env) => {
     const access = fresh || u.mustChangePassword
       ? `Your NB Academy account: username ${u.username}. Set your password and start here (the link works for 7 days): ${linkTo(S, 'setpassword', makeToken(S, env, u.id, 'setpw', HR_DAYS * D))}`
       : `Start here: ${linkTo(S, 'course', c.id)}`;
-    notifyT(S, env, 'hrAssigned', u.id, {course:c.fullname, due:hrDueText(due), sender:h.fullname(h.meId), access, expires:u.hrTemp ? ' Your access to NB Academy ends after the due date.' : '', short:`Due ${hrDueText(due)}`}, 'course', c.id);
+    notifyT(S, env, 'hrAssigned', u.id, {course:c.fullname, due:hrDueText(due), sender:S.site.hrSender || 'NoBroker', access, expires:u.hrTemp ? ' Your access to NB Academy ends after the due date.' : '', short:`Due ${hrDueText(due)}`}, 'course', c.id);
     if (doj) joinBatches(S, env, c.id, u.id, doj);
     log(S, env, u.id, 'HR course assigned', c.id);
   }
@@ -628,7 +628,7 @@ op('nudge', (S, h, p, env) => {
   const c = courseOf(S, p.cid); const team = new Set(h.teamMembers()), scope = h.trainerScope();
   const list = uids(S, p.users); need(list.length, 'Choose who to remind.', 400);
   for (const uid of list) need(h.isAdmin() || (c.hr && h.hrAccess() && h.enrolOf(c.id, uid)?.hr) || team.has(uid) || (scope.has(uid) && h.has('grade:viewall', c.id)), 'You can only remind people in your team or your courses.');
-  for (const uid of list) { const e = h.enrolOf(c.id, uid); notifyT(S, env, 'nudge', uid, {course:c.fullname, sender:h.fullname(h.me()), duepart:e?.due ? ` It is due on ${fmtD(e.due)}.` : '', short:`From ${h.fullname(h.me())}${e?.due ? ` · due ${fmtD(e.due)}` : ''}`}, 'course', c.id); }
+  for (const uid of list) { const e = h.enrolOf(c.id, uid); notifyT(S, env, 'nudge', uid, {course:c.fullname, sender:c.hr ? (S.site.hrSender || 'NoBroker') : h.fullname(h.me()), duepart:e?.due ? ` It is due on ${fmtD(e.due)}.` : '', short:`From ${c.hr ? (S.site.hrSender || 'NoBroker') : h.fullname(h.me())}${e?.due ? ` · due ${fmtD(e.due)}` : ''}`}, 'course', c.id); }
   log(S, env, h.meId, `Reminder sent to ${list.length} learner${list.length > 1 ? 's' : ''}`, c.id);
   return {sent:list.length};
 });

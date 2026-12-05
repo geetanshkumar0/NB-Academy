@@ -417,7 +417,7 @@ function onboardingStep() {
   if (u.mustChangePassword) return 'password';
   if (C.mfaRequired(S, {...u, admin:u.admin}) && !u.mfaEnabled) return 'mfa';
   if ((u.termsAccepted || 0) < (S.site.terms?.version || 1)) return 'terms';
-  if (!u.prefsSet) return 'prefs';
+  if (!u.prefsSet && !u.hrTemp) return 'prefs'; // HR candidates (temporary accounts) skip the accessibility step
   return null;
 }
 function render() {
@@ -499,7 +499,7 @@ function navbar() {
           <button data-go="gradesoverview">Grades</button>
           <button data-go="messages">Messages</button>
           <button data-go="mybadges">Badges</button>
-          <button data-go="prefs">Accessibility</button>
+          ${me()?.hrTemp ? '' : '<button data-go="prefs">Accessibility</button>'}
           ${B.server ? '' : '<button data-act="resetDemo">Reset demo data</button>'}
           <button data-act="logout">Log out</button></div></details>
     </div></div></header>`;

@@ -279,7 +279,7 @@ VIEWS.profile = (p) => {
       <div class="field"><label for="cp2">Repeat the new password</label><input id="cp2" name="password2" type="password" autocomplete="new-password" required></div><p class="err" id="cperr" hidden></p>
       <button class="btn primary" type="submit">Change password</button>`}</form>
       <section class="card stack"><h2>Two-step sign-in</h2>${u.mfaEnabled ? `<p><span class="chip ok">On</span> You enter a code from your authenticator app when you sign in.</p>${C.mfaRequired(S, u) ? '<p class="muted small">Required for your account by the security policy.</p>' : `<form data-form="mfaDisable" class="row"><input name="code" inputmode="numeric" maxlength="7" placeholder="Current code" aria-label="Current code" style="max-width:160px" required><button class="btn" type="submit">Turn off</button></form>`}` : `<p class="muted">Add a code from an authenticator app to protect your account.</p>${mfaSetupHTML()}`}</section>
-      <section class="card stack"><h2>Accessibility</h2><p class="muted small">Contrast, text size, captions and motion.</p><div><button class="btn" data-go="prefs">Change preferences</button></div></section>` : ''}</div></div>`;
+      ${u.hrTemp ? '' : `<section class="card stack"><h2>Accessibility</h2><p class="muted small">Contrast, text size, captions and motion.</p><div><button class="btn" data-go="prefs">Change preferences</button></div></section>`}` : ''}</div></div>`;
 };
 
 /* ---------- Learning record (own progress, scores, certificates) ---------- */

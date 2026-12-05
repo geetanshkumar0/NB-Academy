@@ -2452,3 +2452,14 @@ test('Mark completed button on HR Participants (people list and course list) and
   assert.match(ax, /F\.markDone = async d => \{[\s\S]*?B\.op\('markCompleted', \{cid, userId:d\.u\}\)/);
 });
 
+
+test('HR courses: the assignment email says "NoBroker has assigned you"; HR candidates skip the accessibility step and see no Accessibility links', async () => {
+  const S = getState(), hrc = S.courses.find(c => c.hr && c.status === 'published'), hr = await login('hema'), before = S.outbox.length;
+  assert.equal((await op(hr, 'hrAssign', {cid:hrc.id, people:[{fullname:'Candidate Sender Test', email:'cand.sender@corp.example'}]})).status, 200);
+  const mail = getState().outbox.slice(before).find(m => m.key === 'hrAssigned'); assert.ok(mail);
+  assert.match(mail.body, /NoBroker has assigned you the mandatory course/); assert.doesNotMatch(mail.body, /Hema/);
+  const b = fs.readFileSync(path.join(__dirname, '../public/js/base.js'), 'utf8'), vm = fs.readFileSync(path.join(__dirname, '../public/js/views-main.js'), 'utf8');
+  assert.match(b, /if \(!u\.prefsSet && !u\.hrTemp\) return 'prefs';/); assert.match(b, /me\(\)\?\.hrTemp \? '' : '<button data-go="prefs">Accessibility<\/button>'/);
+  assert.match(vm, /\$\{u\.hrTemp \? '' : `<section class="card stack"><h2>Accessibility<\/h2>/);
+  const T = getState(), u = T.users.find(x => x.email === 'cand.sender@corp.example'); T.enrol = T.enrol.filter(e => e.userId !== u.id); T.users = T.users.filter(x => x.id !== u.id);
+});
