@@ -159,7 +159,7 @@ function enterPlayer(id) {
 }
 function exitPlayer(fromHistory) {
   const p = ui.player; if (!p) return; ui.player = null;
-  document.getElementById(p.id)?.classList.remove('immersive'); document.documentElement.classList.remove('has-player'); if (typeof syncHelp === 'function') setTimeout(syncHelp, 0);
+  document.getElementById(p.id)?.classList.remove('immersive'); document.documentElement.classList.remove('has-player'); if (typeof syncHelp === 'function') setTimeout(() => { syncHelp(); if (typeof syncNps === 'function') syncNps(); }, 0);
   const vp = document.querySelector('meta[name=viewport]'); if (vp && p.vp) vp.content = p.vp;
   try { screen.orientation?.unlock?.(); } catch (e) {}
   if (document.fullscreenElement || document.webkitFullscreenElement) { try { Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen).call(document)).catch(() => {}); } catch (e) {} }

@@ -2,7 +2,7 @@
 'use strict';
 
 const ADMIN_GROUPS = [
-  ['Site', [['general', 'General', 'site:config'], ['live', 'Live dashboard', 'site:config'], ['branding', 'Branding and certificates', 'site:config'], ['security', 'Security', 'site:config'], ['integrations', 'Email, sign-in and meetings', 'site:config'], ['notifications', 'Notifications and terms', 'site:config'], ['hrsheet', 'HR Google Sheet', 'site:config'], ['outbox', 'Email log', 'site:config']]],
+  ['Site', [['general', 'General', 'site:config'], ['live', 'Live dashboard', 'site:config'], ['feedback', 'Course feedback', 'site:config'], ['branding', 'Branding and certificates', 'site:config'], ['security', 'Security', 'site:config'], ['integrations', 'Email, sign-in and meetings', 'site:config'], ['notifications', 'Notifications and terms', 'site:config'], ['hrsheet', 'HR Google Sheet', 'site:config'], ['outbox', 'Email log', 'site:config']]],
   ['People', [['users', 'Users', 'user:manage'], ['upload', 'Upload users', 'user:upload'], ['cohorts', 'Cohorts and mapping', 'cohort:manage'], ['roles', 'Roles and permissions', 'role:manage']]],
   ['Learning', [['courses', 'Courses and categories', 'course:create'], ['paths', 'Learning paths and rules', 'path:manage'], ['qbank', 'Question bank', 'qbank:manage'], ['restore', 'Restore course', 'backup:restore']]],
   ['Compliance', [['audit', 'Audit log', 'audit:view'], ['logs', 'Activity logs', 'site:viewlogs']]]];
@@ -15,6 +15,33 @@ VIEWS.admin = (p) => {
 const ADMIN = {};
 ADMIN.hrsheet = () => hrSheetPanel();
 /* Live dashboard: who is online now, where they are, and what was just completed. Refreshes itself every 10 s while open. */
+/* End-of-course feedback: what learners said about each course, and how easy they find NB Academy (1-10) */
+ADMIN.feedback = () => {
+  const f = ui.fb ||= {course:'', q:''}, all = (S.npsResponses || []), byKey = new Map();
+  for (const r of all) { const k = r.userId + '|' + r.courseId, x = byKey.get(k) || byKey.set(k, {uid:r.userId, cid:r.courseId, time:0}).get(k); x[r.kind] = r; x.time = Math.max(x.time, r.time); }
+  const q = f.q.trim().toLowerCase();
+  let rows = [...byKey.values()].map(x => ({...x, u:h.user(x.uid), c:h.course(x.cid)})).filter(x => (!f.course || x.cid === f.course));
+  if (q) rows = rows.filter(x => `${x.u ? fullname(x.u) : ''} ${x.u?.email || ''} ${x.u?.department || ''} ${x.course?.text || ''} ${x.tool?.text || ''}`.toLowerCase().includes(q));
+  rows.sort((a, b) => b.time - a.time);
+  const scores = rows.map(x => x.tool?.score).filter(n => n), avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
+  const prom = scores.filter(n => n >= 9).length, det = scores.filter(n => n <= 6).length, npsv = scores.length ? Math.round((prom - det) / scores.length * 100) : null;
+  const courses = [...new Set(all.map(r => r.courseId))].map(id => h.course(id)).filter(Boolean).sort((a, b) => a.fullname.localeCompare(b.fullname));
+  ui.fbRows = rows;
+  return `<p class="muted" style="margin-top:0;max-width:85ch">After finishing a course, learners answer two questions: how we can make the course better, and how easy NB Academy was to navigate (1 to 10), with any difficulties they faced.</p>
+  <div class="stats" style="margin-bottom:18px">
+    <div class="stat"><b>${rows.length}</b><span class="muted small">Responses</span></div>
+    <div class="stat"><b>${avg == null ? '—' : avg.toFixed(1)}</b><span class="muted small">Average ease of use (1–10)</span></div>
+    <div class="stat"><b>${npsv == null ? '—' : (npsv > 0 ? '+' : '') + npsv}</b><span class="muted small">NPS (9–10 minus 1–6)</span></div>
+    <div class="stat"><b>${rows.filter(x => x.tool?.text).length}</b><span class="muted small">Reported difficulties</span></div></div>
+  <div class="row" style="gap:10px;margin-bottom:14px"><select class="sel-sm" data-change="fbCourse"><option value="">All courses</option>${courses.map(c => `<option value="${c.id}" ${f.course === c.id ? 'selected' : ''}>${esc(c.fullname)}</option>`).join('')}</select>
+    <input type="search" class="sel-sm" id="fb-q" placeholder="Search name, team or feedback" value="${esc(f.q)}" style="min-width:240px">
+    <button class="btn sm" data-act="fbCsv" ${rows.length ? '' : 'disabled'}>Download CSV</button></div>
+  <div class="tw"><table><thead><tr><th>Date</th><th>Person</th><th>Course</th><th>How to make the course better</th><th class="num">Ease (1–10)</th><th>Difficulties</th></tr></thead><tbody>
+  ${rows.slice(0, 500).map(x => `<tr><td class="small" style="white-space:nowrap">${fmtDateOnly(x.time)}</td><td>${x.u ? `<b>${esc(fullname(x.u))}</b><br><span class="muted small">${esc(x.u.department || x.u.email || '')}</span>` : '<span class="muted">Former user</span>'}</td>
+    <td class="small">${esc(x.c?.fullname || '')}</td><td class="small" style="max-width:340px">${esc(x.course?.text || '—')}</td>
+    <td class="num"><b style="color:${!x.tool ? 'inherit' : x.tool.score >= 9 ? 'var(--ok)' : x.tool.score <= 6 ? 'var(--bad)' : 'inherit'}">${x.tool?.score ?? '—'}</b></td><td class="small" style="max-width:300px">${esc(x.tool?.text || '—')}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No feedback yet. It appears here as learners finish courses.</td></tr>'}
+  </tbody></table></div>${rows.length > 500 ? '<p class="muted small">Showing the latest 500. Download the CSV for all.</p>' : ''}`;
+};
 ADMIN.live = () => { setTimeout(liveLoad, 0); return `<div id="livebox">${ui.liveData ? liveHTML(ui.liveData) : '<p class="muted">Loading…</p>'}</div>`; };
 async function liveLoad() {
   if (ui.liveTimer) clearTimeout(ui.liveTimer);

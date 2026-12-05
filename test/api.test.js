@@ -2087,6 +2087,27 @@ test('addBadge in site-admins.js: "PoSH Certified" (design A) earned on course c
   T.courses = T.courses.filter(c => !['c_pb', 'c_pbx'].includes(c.id)); delete T.mods.m_pb1; delete T.completion['u4:m_pb1']; delete T.completion['u5:m_pb1'];
 });
 
+test('End-of-course feedback: after finishing a course a learner must answer two pop-ups (course feedback, then NB Academy ease 1-10 + difficulties); admins see all answers', async () => {
+  const S = getState(), cat = S.courses[0].catId, now = Date.now();
+  S.courses.push({id:'c_nps', fullname:'Feedback Course', shortname:'NPS-1', catId:cat, summary:'', visible:true, status:'published', sections:[{id:'s_nps', name:'General', mods:[]}]});
+  S.enrol.push({id:'e_nps1', courseId:'c_nps', userId:'u4', role:'student', time:now, completedAt:now}, {id:'e_nps0', courseId:'c_nps', userId:'u5', role:'student', time:now, completedAt:Core.NPS_SINCE - 1});
+  const asha = await login('asha'), st = async c => (await call('GET', '/api/state', null, c)).json.state;
+  let mine = (await st(asha)).npsPending.find(x => x.cid === 'c_nps'); assert.deepEqual(mine.need, ['course', 'tool']);
+  assert.ok(!Core.npsPending(S, 'u5').some(x => x.cid === 'c_nps'), 'courses finished before the feature are not asked');
+  assert.equal((await op(asha, 'npsSubmit', {cid:'c_nps', kind:'course', text:'x'})).status, 400, 'a few words needed');
+  assert.equal((await op(asha, 'npsSubmit', {cid:'c_nps', kind:'course', text:'More examples please'})).status, 200);
+  mine = (await st(asha)).npsPending.find(x => x.cid === 'c_nps'); assert.deepEqual(mine.need, ['tool'], 'then the second pop-up');
+  assert.equal((await op(asha, 'npsSubmit', {cid:'c_nps', kind:'tool', score:11})).status, 400);
+  assert.equal((await op(asha, 'npsSubmit', {cid:'c_nps', kind:'tool', score:8, text:'Video was slow on my phone'})).status, 200);
+  assert.ok(!(await st(asha)).npsPending.some(x => x.cid === 'c_nps'), 'done');
+  assert.equal((await op(await login('rohan'), 'npsSubmit', {cid:'c_nps', kind:'course', text:'hello there'})).status, 403, 'only people who finished it');
+  const adminView = (await st(await login('admin'))).npsResponses.filter(r => r.courseId === 'c_nps'); assert.equal(adminView.length, 2);
+  assert.ok((await st(asha)).npsResponses.every(r => r.userId === 'u4'), 'a learner sees only their own');
+  const ui = fs.readFileSync(path.join(__dirname, '../public/js/actions-ext.js'), 'utf8'); assert.match(ui, /function syncNps\(\)/); assert.match(ui, /Was it easy for you to navigate through the tool\?/); assert.match(ui, /Please tell us how we can make this course better\./);
+  assert.match(fs.readFileSync(path.join(__dirname, '../public/js/views-admin.js'), 'utf8'), /\['feedback', 'Course feedback', 'site:config'\]/);
+  const T = getState(); T.npsResponses = T.npsResponses.filter(r => r.courseId !== 'c_nps'); T.enrol = T.enrol.filter(e => e.courseId !== 'c_nps'); T.courses = T.courses.filter(c => c.id !== 'c_nps');
+});
+
 test('accounts listed for removal are deleted at start-up, but never a built-in administrator', async () => {
   const S0 = getState(); const admin = S0.users.find(u => u.username === 'admin'), dev = S0.users.find(u => u.username === 'dev');
   const devEnrolments = S0.enrol.filter(e => e.userId === dev.id).length; assert.ok(devEnrolments > 0);
@@ -2391,3 +2412,4 @@ test('HR sheet and bulk upload: Business Unit is the person\'s team (added to th
   assert.match(fs.readFileSync(path.join(__dirname, '../public/js/actions-ext.js'), 'utf8'), /\{v:'Business Unit', s:1\}/, 'in the upload template');
   rohan.department = was; S.site.teams = teams0; S.enrol = S.enrol.filter(e => e.userId !== nu.id); S.users = S.users.filter(u => u.id !== nu.id);
 });
+

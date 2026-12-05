@@ -201,6 +201,35 @@ function hrTeam(S, env, raw) {
   if (have) return have;
   S.site.teams = [...teams, name]; audit(S, env, null, 'Team added', name, 'from the HR sheet or upload (Business Unit)'); return name;
 }
+/* End-of-course feedback: two pop-ups the learner must answer after finishing a course (from NPS_SINCE on):
+   1. course: "Please tell us how we can make this course better." (text, required)
+   2. tool: "Was it easy for you to navigate through the tool?" (1-10, required) + "Faced any difficulties?" (text, optional)
+   S.npsResponses {id, userId, courseId, kind:'course'|'tool', text, score, time}; one per person, course and kind. */
+const NPS_SINCE = Date.UTC(2026, 11, 4, 18, 30); // 5 Dec 2026, 00:00 India time: courses finished before this are not asked
+function npsPending(S, uid) {
+  const h = H(S, uid), mine = (S.npsResponses || []).filter(r => r.userId === uid);
+  return S.enrol.filter(e => e.userId === uid && e.completedAt && e.completedAt >= NPS_SINCE && h.course(e.courseId) && h.isLearner(e.courseId) && !h.editsCourse(e.courseId))
+    .sort((a, b) => a.completedAt - b.completedAt)
+    .map(e => ({cid:e.courseId, course:h.course(e.courseId).fullname, need:['course', 'tool'].filter(k => !mine.some(r => r.courseId === e.courseId && r.kind === k))}))
+    .filter(x => x.need.length);
+}
+op('npsSubmit', (S, h, p, env) => {
+  S.npsResponses ||= [];
+  const e = h.enrolOf(p.cid, h.meId); need(e && e.completedAt && h.isLearner(p.cid), 'You can give feedback once you have finished the course.', 403);
+  const kind = p.kind === 'tool' ? 'tool' : 'course', text = str(p.text, 2000).trim();
+  let score = null;
+  if (kind === 'course') need(text.length >= 3, 'Please write a few words about how we can make this course better.', 400);
+  else { score = Number(p.score); need(Number.isInteger(score) && score >= 1 && score <= 10, 'Please choose a number from 1 to 10.', 400); }
+  S.npsResponses = S.npsResponses.filter(r => !(r.userId === h.meId && r.courseId === p.cid && r.kind === kind));
+  S.npsResponses.push({id:env.uid('np'), userId:h.meId, courseId:p.cid, kind, text, score, time:env.now()});
+  return {left:npsPending(S, h.meId)};
+});
+VIEW_HOOKS.push((S, h, V) => {
+  const all = S.npsResponses || [];
+  V.npsResponses = h.has('site:config') || h.has('analytics:site') ? clone(all) : clone(all.filter(r => r.userId === h.meId));
+  V.npsPending = npsPending(S, h.meId);
+});
+Core.npsPending = npsPending; Core.NPS_SINCE = NPS_SINCE;
 /* HR Participants: take people who have left the company out of every HR course at once. Records stay (as with
    "Remove from course"); queued HR emails to them are dropped; temporary accounts are made inactive; an administrator
    may also make a regular account inactive (`deactivate`). */

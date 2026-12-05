@@ -130,6 +130,16 @@ button{font:inherit;color:inherit}
 .hrcert .hrc-text>span{font-size:2.05cqw}
 .hrcert .hrc-text>:nth-child(2){top:27.5%}.hrcert .hrc-text>:nth-child(3){top:37%}.hrcert .hrc-text>:nth-child(4){top:46.5%}.hrcert .hrc-text>:nth-child(5){top:56.5%}.hrcert .hrc-text>:nth-child(6){top:65.5%}
 .hrcert .hrc-code{position:absolute;left:52%;bottom:1.6%;font-size:1.15cqw;color:#6b7075}
+#npsgate{position:fixed;inset:0;z-index:9700;background:rgba(15,23,42,.6);display:grid;place-items:center;padding:16px;overflow:auto}
+html.has-gate #helpbtn{display:none !important}
+.npsbox{background:var(--surface);color:var(--ink);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.35);width:min(560px,100%);padding:24px 24px 20px}
+.npsbox h2{margin:2px 0 8px;font-size:1.35rem}.nps-k{font-size:.75rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--brand-text)}
+.nps-q{display:block;font-weight:600;margin:0 0 8px}.npsbox textarea{width:100%;min-height:96px}
+.nps-scale{display:grid;grid-template-columns:repeat(10,1fr);gap:6px}.nps-scale button{height:42px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-weight:650;cursor:pointer}
+.nps-scale button:hover{border-color:var(--brand)}.nps-scale button.on{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+.nps-ends{display:flex;justify-content:space-between;font-size:.75rem;color:var(--muted);margin-top:6px}
+.nps-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px}
+@media (max-width:480px){.nps-scale{grid-template-columns:repeat(5,1fr)}}
 html.has-player #helpbtn,html.has-player #helppanel{display:none !important} /* never over a full-screen player: it covered packages' Next button on phones */
 #helpbtn{position:fixed;right:18px;bottom:18px;z-index:8500;width:58px;height:58px;border-radius:50%;border:0;background:var(--brand);box-shadow:0 6px 20px rgba(0,0,0,.25);display:grid;place-items:center;cursor:pointer;padding:0}
 #helpbtn svg{width:44px;height:44px;flex:none}#helpbtn .hb-badge[hidden]{display:none}

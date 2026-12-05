@@ -836,3 +836,54 @@ document.addEventListener('input', e => {
 });
 
 Object.assign(A, {helpArchived: d => { help.archived = !!d.on; help.tid = null; drawHelp(); }});
+
+/* End-of-course feedback: two pop-ups, one after the other, that a learner must answer after finishing a course
+   (S.npsPending from the server). Outside #app, so redraws and closeModal never remove them. */
+const nps = {score:null};
+function syncNps() {
+  const pend = (S && S.npsPending) || [];
+  let g = document.getElementById('npsgate');
+  const hold = !pend.length || document.querySelector('.player.immersive') || ui.view.name === 'liveroom' || (typeof onboardingStep === 'function' && onboardingStep());
+  if (hold) { if (g) g.remove(); document.documentElement.classList.remove('has-gate'); return; }
+  const cur = pend[0], kind = cur.need[0], key = cur.cid + '|' + kind;
+  if (g && g.dataset.key === key) return;
+  if (!g) { g = document.createElement('div'); g.id = 'npsgate'; document.body.appendChild(g); }
+  g.dataset.key = key; nps.score = null; document.documentElement.classList.add('has-gate');
+  g.innerHTML = `<div class="npsbox" role="dialog" aria-modal="true" aria-labelledby="nps-h">
+    <div class="nps-k">Step ${kind === 'course' ? 1 : 2} of 2</div>
+    ${kind === 'course' ? `<h2 id="nps-h">Course feedback</h2><p class="muted" style="margin:-4px 0 14px">You have completed <b>${esc(cur.course)}</b>. 🎉</p>
+      <label for="nps-text" class="nps-q">Please tell us how we can make this course better.</label>
+      <textarea id="nps-text" rows="5" maxlength="2000" placeholder="Your feedback"></textarea>
+      <div class="nps-foot"><span class="muted small">Your answer helps us improve the course.</span><button class="btn primary" data-act="npsSend" data-cid="${cur.cid}" data-kind="course">Next</button></div>`
+    : `<h2 id="nps-h">NB Academy feedback</h2>
+      <p class="nps-q" id="nps-ql">Was it easy for you to navigate through the tool?</p>
+      <div class="nps-scale" role="radiogroup" aria-labelledby="nps-ql">${Array.from({length:10}, (_, i) => `<button type="button" role="radio" aria-checked="false" data-act="npsScore" data-v="${i + 1}">${i + 1}</button>`).join('')}</div>
+      <div class="nps-ends"><span>1 · Very difficult</span><span>10 · Very easy</span></div>
+      <label for="nps-text" class="nps-q" style="margin-top:16px">Faced any difficulties?</label>
+      <textarea id="nps-text" rows="4" maxlength="2000" placeholder="Tell us what was difficult (optional)"></textarea>
+      <div class="nps-foot"><span class="muted small">For ${esc(cur.course)}</span><button class="btn primary" data-act="npsSend" data-cid="${cur.cid}" data-kind="tool">Submit</button></div>`}
+  </div>`;
+  setTimeout(() => (g.querySelector('textarea') && kind === 'course' ? g.querySelector('textarea') : g.querySelector('.nps-scale button'))?.focus(), 30);
+}
+Object.assign(A, {
+  npsScore: (d, el) => { nps.score = Number(d.v); document.querySelectorAll('#npsgate .nps-scale button').forEach(b => { const on = b === el; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); }); },
+  npsSend: async (d, el) => {
+    const text = document.getElementById('nps-text')?.value || '';
+    if (d.kind === 'course' && text.trim().length < 3) return toast('Please write a few words about how we can make this course better.', true);
+    if (d.kind === 'tool' && !nps.score) return toast('Please choose a number from 1 to 10.', true);
+    el.disabled = true;
+    try { const r = await B.op('npsSubmit', {cid:d.cid, kind:d.kind, text, score:nps.score}); if (r.state) setState(r.state); else S.npsPending = r.result?.left || []; render(); if (d.kind === 'tool' && !(S.npsPending || []).length) toast('Thank you for your feedback!'); }
+    catch (e) { el.disabled = false; toast(e.message, true); }
+  },
+});
+
+/* Course feedback report: filters and CSV */
+Object.assign(A, {fbCsv: () => {
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [['Date', 'Name', 'Email', 'Team', 'Course', 'How to make the course better', 'Ease of use (1-10)', 'Difficulties'].map(q).join(',')];
+  for (const x of ui.fbRows || []) lines.push([new Date(x.time).toISOString().slice(0, 10), x.u ? fullname(x.u) : 'Former user', x.u?.email || '', x.u?.department || '', x.c?.fullname || '', x.course?.text || '', x.tool?.score ?? '', x.tool?.text || ''].map(q).join(','));
+  download('course-feedback.csv', lines.join('\n'));
+}});
+document.addEventListener('change', e => { if (e.target.dataset?.change === 'fbCourse') { (ui.fb ||= {course:'', q:''}).course = e.target.value; render(); } });
+document.addEventListener('input', e => { if (e.target.id !== 'fb-q') return; (ui.fb ||= {course:'', q:''}).q = e.target.value; const pos = e.target.selectionStart; clearTimeout(ui.fbT);
+  ui.fbT = setTimeout(() => { render(); const i = document.getElementById('fb-q'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }, 250); });
