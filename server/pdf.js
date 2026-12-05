@@ -13,6 +13,7 @@ function certificatePdf(o) {
   const brand = hexRgb(o.primary), accent = hexRgb(o.accent);
   if (o.template === 'hr' && o.art) return finish(hrCert(o, c, text, centre), o);
   if (o.template === 'glass') return finish(glassCert(o, c, text, centre), o);
+  if (o.template === 'elite') return finish(eliteCert(o, c, text), o);
   if (o.template === 'modern') { c.push(`${brand} rg 0 0 ${W} ${Hh} re f`, `1 1 1 rg 30 30 ${W - 60} ${Hh - 60} re f`, `${accent} rg 30 ${Hh - 90} ${W - 60} 6 re f`); }
   else if (o.template === 'minimal') { c.push(`${brand} RG 1 w 40 40 ${W - 80} ${Hh - 80} re S`); }
   else { c.push('0.99 0.99 0.97 rg 0 0 842 595 re f', `${accent} RG 6 w 22 22 ${W - 44} ${Hh - 44} re S`, `${brand} RG 1.2 w 36 36 ${W - 72} ${Hh - 72} re S`); }
@@ -57,6 +58,30 @@ function glassCert(o, c, text, centre) {
   if (o.verifyUrl) text(`Verify at ${o.verifyUrl}`, 90, 62, 'F1', 7.5, '0.45 0.47 0.49');
   return c;
 }
+// Elite: background picture of NoBroker's navy-and-gold design, wording centred on the white area (x = 501), seal at x = 136
+function eliteCert(o, c, text) {
+  const navy = '0.106 0.165 0.290', gold = '0.722 0.525 0.184', ink = '0.114 0.141 0.2', cx = 501;
+  if (o.eliteBg) c.push(`q ${W} 0 0 ${Hh} 0 0 cm /Im1 Do Q`); else c.push('1 1 1 rg 0 0 842 595 re f');
+  const tw = (s, size, font) => widthOf(s, size, font === 'F2') * (font === 'F4' || font === 'F3' ? 0.92 : 1);
+  const mid = (s, y, font, size, rgb, x = cx) => text(s, x - tw(s, size, font) / 2, Hh - y, font, size, rgb);
+  const spaced = s => winAnsi(s).split('').join(' ');
+  mid(spaced('CERTIFICATE') + '   ' + spaced('OF'), 97, 'F4', 15, navy);
+  mid('COMPLETION', 138, 'F4', 36, navy);
+  mid('proudly awarded to', 233, 'F4', 15, navy);
+  // name (shrinks to fit), course, wording wrapped to ~480 pt
+  let ns = 40; while (ns > 20 && tw(o.name, ns, 'F2') > 470) ns -= 2;
+  mid(o.name, 288, 'F2', ns, navy);
+  let cs = 17; while (cs > 11 && tw(o.course, cs, 'F2') > 470) cs -= 1;
+  mid(o.course, 327, 'F2', cs, navy);
+  const words = winAnsi(o.eliteText || '').split(/\s+/), lines = []; let line = '';
+  for (const w of words) { const t = line ? line + ' ' + w : w; if (tw(t, 12, 'F1') > 480 && line) { lines.push(line); line = w; } else line = t; }
+  if (line) lines.push(line);
+  lines.slice(0, 5).forEach((l, i) => mid(l, 372 + i * 17, 'F1', 12, ink));
+  if (o.eliteMonth) { mid(spaced(o.eliteMonth.month), 360, 'F2', 10, gold, 136); mid(spaced(o.eliteMonth.year), 384, 'F2', 10, gold, 136); }
+  if (o.eliteSign?.name) { mid(o.eliteSign.name, 527, 'F3', 14, navy); if (o.eliteSign.title) mid(o.eliteSign.title, 547, 'F4', 10, ink); }
+  mid(`Verification code ${o.code}${o.verifyUrl ? '  -  Verify at ' + o.verifyUrl : ''}`, 578, 'F1', 6.5, '0.48 0.51 0.55');
+  return c;
+}
 // HR course certificate: the corner shapes and red % mark of o.art (coordinates from the top), then the wording, centred
 function hrCert(o, c, text, centre) {
   const Y = y => (Hh - y).toFixed(1), K = 0.5523;
@@ -76,12 +101,18 @@ function hrCert(o, c, text, centre) {
   text(`Certificate code ${o.code}${o.verifyUrl ? `  -  verify at ${o.verifyUrl}` : ''}`, 440, 16, 'F1', 7.5, '0.45 0.47 0.49');
   return c;
 }
+// Width and height of a baseline/progressive JPEG (SOF marker)
+function jpegInfo(b) {
+  let i = 2; while (i < b.length) { if (b[i] !== 0xFF) { i++; continue; } const m = b[i + 1], len = b.readUInt16BE(i + 2);
+    if (m >= 0xC0 && m <= 0xCF && ![0xC4, 0xC8, 0xCC].includes(m)) return {h:b.readUInt16BE(i + 5), w:b.readUInt16BE(i + 7)}; i += 2 + len; }
+  return null;
+}
 function finish(c, o) {
-  const stream = c.join('\n');
+  const stream = c.join('\n'), img = o.template === 'elite' && o.eliteBg ? jpegInfo(o.eliteBg) : null;
   const objs = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${Hh}] /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R >> >> /Contents 4 0 R >>`,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${Hh}] /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R >>${img ? ' /XObject << /Im1 10 0 R >>' : ''} >> /Contents 4 0 R >>`,
     `<< /Length ${Buffer.byteLength(stream, 'latin1')} >>\nstream\n${stream}\nendstream`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
@@ -89,10 +120,11 @@ function finish(c, o) {
     '<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>',
     `<< /Title (${esc('Certificate - ' + o.name)}) /Producer (NB Academy) >>`
   ];
+  if (img) objs.push(`<< /Type /XObject /Subtype /Image /Width ${img.w} /Height ${img.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${o.eliteBg.length} >>\nstream\n${o.eliteBg.toString('latin1')}\nendstream`);
   let out = '%PDF-1.4\n%\xe2\xe3\xcf\xd3\n'; const offs = [];
   objs.forEach((o2, i) => { offs.push(Buffer.byteLength(out, 'latin1')); out += `${i + 1} 0 obj\n${o2}\nendobj\n`; });
   const xref = Buffer.byteLength(out, 'latin1');
-  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map(o2 => String(o2).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info ${objs.length} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map(o2 => String(o2).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info 9 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(out, 'latin1');
 }
 module.exports = {certificatePdf};

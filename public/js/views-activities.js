@@ -535,6 +535,17 @@ BODIES.workshop = (m, c) => {
 
 /* Certificate */
 // HR courses: the HR certificate design (C.HR_CERT_ART, the same shapes as the PDF)
+/* Elite: NoBroker's navy-and-gold certificate (background art from their Canva design, our wording on top) */
+function eliteCertificateHTML(c, iss, who, url) {
+  const sign = c.certSign || C.ELITE_SIGN, d = fmtDateOnly(iss.time), my = C.eliteMonth(iss.time), sp = t => esc(t).split('').join(' ');
+  return `<div class="cert-elite" role="img" aria-label="Certificate of completion for ${esc(fullname(who))}">
+    <div class="ce-of">C E R T I F I C A T E &nbsp; O F</div><div class="ce-big">COMPLETION</div>
+    <div class="ce-to">proudly awarded to</div><div class="ce-name" style="--n:${fullname(who).length}">${esc(fullname(who))}</div><div class="ce-course" style="--n:${c.fullname.length}">${esc(c.fullname)}</div>
+    <div class="ce-text">${esc(C.eliteText(c, d))}</div>
+    <div class="ce-seal"><span style="--m:${sp(my.month).length}">${sp(my.month)}</span><span style="--m:7">${sp(my.year)}</span></div>
+    ${sign?.name ? `<div class="ce-sign"><b>${esc(sign.name)}</b><span>${esc(sign.title || '')}</span></div>` : ''}
+    <div class="ce-fine">Verification code ${esc(iss.code)}${url ? ` · Verify at ${esc(url)}` : ''}</div></div>`;
+}
 function hrCertificateHTML(c, iss, who) {
   const A = C.HR_CERT_ART, L = A.logo, r = L.r, url = B.server ? `${location.origin}/cert/${iss.code}` : '';
   const art = `<svg class="hrc-art" viewBox="0 0 842 595" preserveAspectRatio="none" aria-hidden="true"><rect width="842" height="595" fill="#fff"/>${A.shapes.map(([f, pts]) => `<polygon fill="${f}" points="${pts.map(p => p.join(',')).join(' ')}"/>`).join('')}
@@ -544,8 +555,9 @@ function hrCertificateHTML(c, iss, who) {
 }
 const LI_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg>';
 function certificateHTML(m, c, iss, who) {
-  if (c.hr) return hrCertificateHTML(c, iss, who);
   const cs = S.site.cert || {}, url = B.server ? `${location.origin}/cert/${iss.code}` : '';
+  if (c.certTemplate === 'elite' || (!c.hr && cs.template === 'elite')) return eliteCertificateHTML(c, iss, who, url);
+  if (c.hr) return hrCertificateHTML(c, iss, who);
   return `<div class="cert tpl-${esc(c.certTemplate || cs.template || 'classic')}"><div class="row" style="justify-content:center">${LOGO}<b style="font-family:var(--f-display)">${esc(S.site.name)}</b></div>
     <h2>Certificate of Completion</h2><p class="eyebrow">This certifies that</p><div class="who">${esc(fullname(who))}</div>
     <p>${esc(cs.body || 'has successfully completed')}</p><p style="font-size:1.25rem;font-weight:650;margin-top:6px">${esc(c.fullname)}</p>${iss.grade != null ? `<p class="small" style="margin-top:6px">Final course grade: ${iss.grade.toFixed(1)}%</p>` : ''}

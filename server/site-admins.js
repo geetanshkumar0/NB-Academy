@@ -233,6 +233,7 @@ module.exports = {
   // Once at start-up: certificate design for a course (classic, modern, minimal or glass); same as course Settings › Certificate design.
   certDesign: [
     {course:'Google Sheets - Basics', template:'glass'},   // requested 4 Dec 2026: Glass in #FB3753 and white
+    {course:'PoSH Comprehensive V2', template:'elite', text:'In recognition of successfully completing the training on the Prevention of Sexual Harassment (PoSH) at the Workplace, and for the commitment to a safe and respectful workplace for everyone.'},   // 5 Dec 2026: NoBroker navy-and-gold format
   ],
   // Once at start-up: delete a course for good (backup first). Refused, and noted in the audit log, if it holds learner records.
   deleteCourses: [],   // c491b49e912ae is the course to KEEP (PoSH Comprehensive V2); see keepCourse

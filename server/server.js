@@ -263,12 +263,12 @@ function setTeamsAtStart(list) {
 function certDesignAtStart(list) {
   const done = S.site.certDesignSet || (S.site.certDesignSet = {});
   const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
-  for (const {course, template} of list || []) {
-    const key = norm(course) + ' = ' + template; if (done[key]) continue;
+  for (const {course, template, text} of list || []) {
+    const key = norm(course) + ' = ' + template + (text ? ' / ' + crypto.createHash('sha256').update(text).digest('hex').slice(0, 8) : ''); if (done[key]) continue;
     if (!Core.CERT_TEMPLATES.includes(template)) { console.log(`Certificate design "${template}" is unknown; skipped`); continue; }
     const found = S.courses.filter(c => c.status !== 'archived' && (norm(c.fullname) === norm(course) || norm(c.shortname) === norm(course)));
     if (!found.length) { console.log(`Certificate design for "${course}": no matching course; skipped (tried again at the next start)`); continue; }
-    for (const c of found) { c.certTemplate = template; Core._.audit(S, env, null, 'Certificate design changed', c.shortname, `${template} (server configuration)`); }
+    for (const c of found) { c.certTemplate = template; if (text) c.certText = String(text).slice(0, 400); Core._.audit(S, env, null, 'Certificate design changed', c.shortname, `${template}${text ? ', with its own wording' : ''} (server configuration)`); }
     done[key] = Date.now(); store.save(S);
   }
 }
@@ -942,9 +942,17 @@ function certPage(code) {
     : `<h1>No certificate found</h1><p>The code <code>${e(code)}</code> does not match any certificate issued by ${e(S.site.name)}.</p>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Certificate check · ${e(S.site.name)}</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:640px;margin:60px auto;padding:0 16px;color:#15212b}h1{font-size:1.6rem}code{background:#eef2f5;padding:2px 6px;border-radius:4px}</style></head><body>${body}<p><a href="/">${e(S.site.name)}</a></p></body></html>`;
 }
+// Elite certificate: the design's background (public/img/cert-elite.jpg), wording, signatory and the seal's month and year
+let ELITE_BG = null;
+function eliteFor(r) {
+  if ((r.course?.certTemplate || (r.course?.hr ? 'hr' : (S.site.cert || {}).template)) !== 'elite' || !r.course) return {};
+  if (!ELITE_BG) try { ELITE_BG = fs.readFileSync(path.join(PUBLIC, 'img', 'cert-elite.jpg')); } catch (e) { ELITE_BG = Buffer.alloc(0); }
+  const dateText = new Date(r.c.time).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric', timeZone:'Asia/Kolkata'});
+  return {eliteBg:ELITE_BG.length ? ELITE_BG : null, eliteText:Core.eliteText(r.course, dateText), eliteSign:r.course.certSign || Core.ELITE_SIGN, eliteMonth:Core.eliteMonth(r.c.time)};
+}
 function certPdfFor(code) {
   const r = certLookup(code); if (!r) return null; const b = S.site.branding || {}, cs = S.site.cert || {};
-  return certificatePdf({site:S.site.name, name:r.u ? Core.personName(r.u) : 'Former user', course:r.course?.fullname || '', date:new Date(r.c.time).toDateString(), expires:r.c.expires ? new Date(r.c.expires).toDateString() : '', code:r.c.code, grade:r.c.grade, verifyUrl:`${siteUrl() || ''}/cert/${r.c.code}`.replace(/^\/cert/, '/cert'), primary:b.primary, accent:b.accent, template:r.course?.hr ? 'hr' : (r.course?.certTemplate || cs.template), dateText:new Date(r.c.time).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric', timeZone:'Asia/Kolkata'}), art:Core.HR_CERT_ART, ...(r.course?.hr ? {date:Core.hrCertDate(r.c.time)} : {}), signatureName:cs.signatureName, signatureTitle:cs.signatureTitle, body:cs.body});
+  return certificatePdf({site:S.site.name, name:r.u ? Core.personName(r.u) : 'Former user', course:r.course?.fullname || '', date:new Date(r.c.time).toDateString(), expires:r.c.expires ? new Date(r.c.expires).toDateString() : '', code:r.c.code, grade:r.c.grade, verifyUrl:`${siteUrl() || ''}/cert/${r.c.code}`.replace(/^\/cert/, '/cert'), primary:b.primary, accent:b.accent, template:r.course?.certTemplate || (r.course?.hr ? 'hr' : cs.template), ...eliteFor(r), dateText:new Date(r.c.time).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric', timeZone:'Asia/Kolkata'}), art:Core.HR_CERT_ART, ...(r.course?.hr ? {date:Core.hrCertDate(r.c.time)} : {}), signatureName:cs.signatureName, signatureTitle:cs.signatureTitle, body:cs.body});
 }
 
 /* ---------- Login helpers ---------- */
@@ -990,6 +998,7 @@ async function handle(req, res) {
     if (req.method === 'GET' && p === '/health') return send(res, 200, {ok:true, users:S.users.length, courses:S.courses.length, queuedEmails:S.outbox.filter(m => m.status === 'queued').length});
     if (req.method === 'GET' && /^\/cert\/[A-Za-z0-9]+\.pdf$/.test(p)) { const pdf = certPdfFor(p.slice(6, -4)); return pdf ? send(res, 200, pdf, {'Content-Type':'application/pdf', 'Content-Disposition':`inline; filename="certificate-${p.slice(6, -4)}.pdf"`}) : sendErr(res, 404, 'Certificate not found.'); }
     if (req.method === 'GET' && p.startsWith('/cert/')) return send(res, 200, certPage(decodeURIComponent(p.slice(6))), {'Content-Type':'text/html; charset=utf-8'});
+    if (req.method === 'GET' && /^\/img\/[a-z0-9-]+\.(jpg|png)$/.test(p) && fs.existsSync(path.join(PUBLIC, p))) return send(res, 200, fs.readFileSync(path.join(PUBLIC, p)), {'Content-Type':p.endsWith('.png') ? 'image/png' : 'image/jpeg', 'Cache-Control':'public, max-age=86400'});
     if (req.method === 'GET' && (p === '/favicon.ico' || p === '/favicon.png')) {
       // Tab icon: the uploaded site logo if set, otherwise the red NoBroker mark.
       const id = S.site.branding?.logo, f = id && S.files.find(x => x.id === id);

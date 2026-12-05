@@ -2358,3 +2358,18 @@ test('The help button is hidden while a full-screen player is open (it covered a
   assert.match(css, /html\.has-player #helpbtn,html\.has-player #helppanel\{display:none !important\}/);
   assert.match(va, /classList\.add\('has-player'\); if \(typeof syncHelp === 'function'\) syncHelp\(\);/);
 });
+
+test('Elite certificate (NoBroker navy and gold): background picture, wording, seal month and year, signatory; used for HR courses too; set for PoSH', async () => {
+  const {certificatePdf} = require('../server/pdf.js'), bg = fs.readFileSync(path.join(__dirname, '../public/img/cert-elite.jpg'));
+  const c = {fullname:'PoSH Comprehensive V2', certText:'In recognition of successfully completing the PoSH training.'};
+  const pdf = certificatePdf({site:'NB Academy', name:'Preetham Kumari', course:c.fullname, date:'x', code:'XB985C8D4F', template:'elite', verifyUrl:'https://lms.nbacademy.in/cert/XB985C8D4F',
+    eliteBg:bg, eliteText:Core.eliteText(c, '5 December 2026'), eliteSign:Core.ELITE_SIGN, eliteMonth:Core.eliteMonth(Date.UTC(2026, 11, 31, 20, 0))}).toString('latin1');
+  assert.match(pdf, /\/Subtype \/Image \/Width 1684 \/Height 1190/); assert.match(pdf, /\/Im1 Do/); assert.match(pdf, /\(Preetham Kumari\)/); assert.match(pdf, /\(Gaurav Garg\)/);
+  assert.match(pdf, /\(J A N U A R Y\)/, 'seal month in India time (31 Dec 20:00 UTC is 1 Jan IST)'); assert.match(pdf, /\(2 0 2 7\)/);
+  assert.equal(Core.eliteText({fullname:'X'}, '5 December 2026'), 'In recognition of successfully completing X on 5 December 2026.');
+  const r = await fetch(`${base}/img/cert-elite.jpg`); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/jpeg');
+  const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  assert.match(read('public/js/views-activities.js'), /if \(c\.certTemplate === 'elite' \|\| \(!c\.hr && cs\.template === 'elite'\)\) return eliteCertificateHTML/);
+  assert.match(read('server/server.js'), /template:r\.course\?\.certTemplate \|\| \(r\.course\?\.hr \? 'hr' : cs\.template\)/, 'an HR course may choose its design');
+  assert.match(read('server/site-admins.js'), /\{course:'PoSH Comprehensive V2', template:'elite', text:'In recognition of successfully completing the training on the Prevention of Sexual Harassment/);
+});

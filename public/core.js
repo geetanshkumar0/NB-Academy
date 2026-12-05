@@ -899,7 +899,12 @@ function whyHidden(S, uid, cid) {
   return '';
 }
 const BADGE_ARTS = ['posh-certified']; // artwork drawn in public/js/base.js (BADGE_ART)
-const CERT_TEMPLATES = ['classic', 'modern', 'minimal', 'glass'];
+const CERT_TEMPLATES = ['classic', 'modern', 'minimal', 'glass', 'elite'];
+/* "Elite" (from NoBroker's Canva certificate): navy and gold ribbon, seal with the month and year, signed. Wording per course
+   (course.certText, else the default below); signatory per course (course.certSign), else ELITE_SIGN. */
+const ELITE_SIGN = {name:'Gaurav Garg', title:'Deputy Vice President, Training and HR'};
+const eliteText = (c, dateText) => c.certText || `In recognition of successfully completing ${c.fullname} on ${dateText}.`;
+const eliteMonth = t => { const d = new Date(t + 330 * 6e4); return {month:['January','February','March','April','May','June','July','August','September','October','November','December'][d.getUTCMonth()].toUpperCase(), year:String(d.getUTCFullYear())}; };
 /* Every HR course issues a certificate on completion: add a certificate activity at the end if it has none */
 function hrCertificate(S, env, c) {
   if (c.sections.some(s => s.mods.some(id => S.mods[id]?.type === 'certificate'))) return;
@@ -1176,6 +1181,7 @@ op('courseSettings', (S, h, p, env) => {
   if (p.hr !== undefined && !!p.hr !== !!c.hr) { need(h.isAdmin() || h.isModerator(), 'Only administrators and content moderators can make a course an HR course.');
     need(!S.enrol.some(e => e.courseId === c.id && h.isLearner(c.id, e.userId)), 'People are already enrolled in this course, so it cannot change between HR course and regular course. Clone it instead.', 400);
     if (p.hr) c.hr = true; else delete c.hr; }
+  if (p.certText !== undefined) { const t = str(p.certText, 400).trim(); if (t) c.certText = t; else delete c.certText; }
   if (p.certTemplate !== undefined) { const t = String(p.certTemplate || ''); need(!t || CERT_TEMPLATES.includes(t), 'Unknown certificate design.', 400); if (t) c.certTemplate = t; else delete c.certTemplate; }
   Object.assign(c, {fullname:req(p.fullname, 'Full name', 200), shortname, catId:h.cat(p.catId) ? p.catId : c.catId, summary:str(p.summary), visible:!!p.visible, selfenrol:!!p.selfenrol && !c.hr, hours:Math.max(0, Number(p.hours) || 0), sequential:!!p.sequential});
   if (c.hr) hrCertificate(S, env, c);
@@ -2053,5 +2059,5 @@ function canReadFile(S, meId, fileId) {
 
 return {VERSION, TYPES, MANUAL, QTYPES, WS_PHASES, CAPS, BUILTIN_ROLES, ARRAYS, MAPS, H, seed, emptyState, defaultSite, OPS, run, login, authenticate, mfaRequired, view, canReadFile, modAccess, mayDownloadFile, DOC_SECONDS,
   gradeQ, correctText, reviewOf, parseCSV, csvGrid, sheetDay, dayText, joinBatches, fixLinks, HR_CERT_ART, hrCertDate, validateUserRows, backupCourse, OpError, clone, sha256, verifyAudit, DEFAULT_TEMPLATES, TEMPLATE_VARS, fill, linkTo, fmtD, renderEmail, emailPalette,
-  DEFAULT_PASSWORD, USERNAME_RE, sameName, findUser, TEAMS, teamsOf, normTeam, tidyData, normSiteUrl, linkedinUrl, CERT_TEMPLATES, whyHidden, personName, fullNameOf, parseQuestionRows, liveWhere, liveEnd, emailIcon:EI.iconPng, EMAIL_ICONS:EI.NAMES, setEmailIconUrl:fn => { emailIconUrl = fn; }, _:{hrCertificate, checkBadges, BADGE_ARTS, fmtD, joinBatches, emailLayoutFor:(S, subject, text) => emailLayout(S, '', subject, text, {}), OPS, op, need, req, str, D, notify, notifyT, queueEmail, log, audit, checkBadges, issueCert, checkPassword, modOf, courseOf, mustView, mustSeeMod, mustLearn, cleanFiles, makeToken, useToken, welcomeUser, assignCourse, applyRules, VIEW_HOOKS, SEED_HOOKS}};
+  DEFAULT_PASSWORD, USERNAME_RE, sameName, findUser, TEAMS, teamsOf, normTeam, tidyData, normSiteUrl, linkedinUrl, CERT_TEMPLATES, ELITE_SIGN, eliteText, eliteMonth, whyHidden, personName, fullNameOf, parseQuestionRows, liveWhere, liveEnd, emailIcon:EI.iconPng, EMAIL_ICONS:EI.NAMES, setEmailIconUrl:fn => { emailIconUrl = fn; }, _:{hrCertificate, checkBadges, BADGE_ARTS, fmtD, joinBatches, emailLayoutFor:(S, subject, text) => emailLayout(S, '', subject, text, {}), OPS, op, need, req, str, D, notify, notifyT, queueEmail, log, audit, checkBadges, issueCert, checkPassword, modOf, courseOf, mustView, mustSeeMod, mustLearn, cleanFiles, makeToken, useToken, welcomeUser, assignCourse, applyRules, VIEW_HOOKS, SEED_HOOKS}};
 });
