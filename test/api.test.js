@@ -1964,7 +1964,7 @@ test('Certificate issued: email with an Add to LinkedIn button (and link in the 
   assert.equal((await call('POST', '/api/op', {op:'saveBranding', payload:{cert:{template:'classic', linkedinOrgId:'12345678'}}}, a)).status, 200);
   const q2 = new URL(Core.linkedinUrl(getState(), cert, 'X')).searchParams; assert.equal(q2.get('organizationId'), '12345678'); assert.equal(q2.get('organizationName'), null);
   getState().site.cert.linkedinOrgId = '';
-  assert.match(fs.readFileSync(path.join(__dirname, '../public/js/views-activities.js'), 'utf8'), /class="btn linkedin" href="\$\{esc\(C\.linkedinUrl\(S, iss, c\.fullname\)\)\}"/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../public/js/views-activities.js'), 'utf8'), /class="btn linkedin" href="\$\{esc\(C\.linkedinUrl\(S, iss, c\.certName \|\| c\.fullname\)\)\}"/);
   S.certIssued = S.certIssued.filter(x => x.id !== cert.id); delete S.completion['u4:m_li1'];
   S.enrol = S.enrol.filter(e => e.courseId !== 'c_li'); S.courses = S.courses.filter(x => x.id !== 'c_li'); delete S.mods.m_li1; delete S.mods[cert.cmid];
 });
@@ -2125,6 +2125,19 @@ test('markCompleted: an administrator (or HRBP for HR courses) marks a learner\'
   T.certIssued = T.certIssued.filter(c => c.cmid !== 'm_mc3'); T.enrol = T.enrol.filter(x => x.courseId !== 'c_mc'); T.courses = T.courses.filter(c => c.id !== 'c_mc');
   for (const k of ['m_mc1', 'm_mc2', 'm_mc3']) { delete T.mods[k]; delete T.markedDone['u4:' + k]; }
   T.npsResponses = (T.npsResponses || []).filter(r => r.courseId !== 'c_mc');
+});
+
+test('Course name on the certificate: PoSH certificates say "PoSH Comprehensive - Employee"; only certificates change', async () => {
+  const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  assert.match(read('server/site-admins.js'), /template:'elite', text:'[^']*', name:'PoSH Comprehensive - Employee'\}/);
+  assert.match(read('public/js/views-activities.js'), /\$\{esc\(c\.certName \|\| c\.fullname\)\}<\/div>/); assert.match(read('server/server.js'), /course:r\.course\?\.certName \|\| r\.course\?\.fullname/);
+  const S = getState(), cat = S.courses[0].catId;
+  S.courses.push({id:'c_cn', fullname:'PoSH Comprehensive V2 (test)', shortname:'CN-1', catId:cat, summary:'', visible:true, status:'published', sections:[{id:'s_cn', name:'General', mods:[]}]});
+  certDesignAtStart([{course:'CN-1', template:'elite', name:'PoSH Comprehensive - Employee'}]);
+  const c = S.courses.find(x => x.id === 'c_cn'); assert.equal(c.certName, 'PoSH Comprehensive - Employee'); assert.equal(c.fullname, 'PoSH Comprehensive V2 (test)', 'the course keeps its name');
+  const a = await login('admin');
+  assert.equal((await op(a, 'courseSettings', {cid:'c_cn', fullname:c.fullname, shortname:c.shortname, visible:true, certName:''})).status, 200); assert.equal(getState().courses.find(x => x.id === 'c_cn').certName, undefined);
+  getState().courses = getState().courses.filter(x => x.id !== 'c_cn');
 });
 
 test('accounts listed for removal are deleted at start-up, but never a built-in administrator', async () => {
@@ -2438,3 +2451,4 @@ test('Mark completed button on HR Participants (people list and course list) and
   assert.match(ws, /data-act="markDone" data-u="\$\{u\.id\}">Mark completed</); assert.match(vc, /data-act="markDone" data-u="\$\{u\.id\}" data-c="\$\{c\.id\}">Mark completed</);
   assert.match(ax, /F\.markDone = async d => \{[\s\S]*?B\.op\('markCompleted', \{cid, userId:d\.u\}\)/);
 });
+

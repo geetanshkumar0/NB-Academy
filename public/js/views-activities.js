@@ -540,7 +540,7 @@ function eliteCertificateHTML(c, iss, who, url) {
   const sign = c.certSign || C.ELITE_SIGN, d = fmtDateOnly(iss.time);
   return `<div class="cert-elite" role="img" aria-label="Certificate of completion for ${esc(fullname(who))}">
     <div class="ce-of">C E R T I F I C A T E &nbsp; O F</div><div class="ce-big">COMPLETION</div>
-    <div class="ce-to">proudly awarded to</div><div class="ce-name" style="--n:${fullname(who).length}">${esc(fullname(who))}</div><div class="ce-course" style="--n:${c.fullname.length}">${esc(c.fullname)}</div>
+    <div class="ce-to">proudly awarded to</div><div class="ce-name" style="--n:${fullname(who).length}">${esc(fullname(who))}</div><div class="ce-course" style="--n:${(c.certName || c.fullname).length}">${esc(c.certName || c.fullname)}</div>
     <div class="ce-text">${esc(C.eliteText(c, d))}</div>
     ${sign?.name ? `<div class="ce-sign"><b>${esc(sign.name)}</b><span>${esc(sign.title || '')}</span></div>` : `<div class="ce-disc">${esc(c.certDisclaimer || C.ELITE_DISCLAIMER)}</div>`}
     <div class="ce-fine">Date of issue ${esc(d)} · Verification code ${esc(iss.code)}${url ? ` · Verify at ${esc(url)}` : ''}</div></div>`;
@@ -549,7 +549,7 @@ function hrCertificateHTML(c, iss, who) {
   const A = C.HR_CERT_ART, L = A.logo, r = L.r, url = B.server ? `${location.origin}/cert/${iss.code}` : '';
   const art = `<svg class="hrc-art" viewBox="0 0 842 595" preserveAspectRatio="none" aria-hidden="true"><rect width="842" height="595" fill="#fff"/>${A.shapes.map(([f, pts]) => `<polygon fill="${f}" points="${pts.map(p => p.join(',')).join(' ')}"/>`).join('')}
     <circle cx="${L.cx}" cy="${L.cy}" r="${r}" fill="${L.fill}"/><g fill="none" stroke="#fff" stroke-width="${r * 0.1}" stroke-linecap="round"><circle cx="${L.cx + r * 0.3}" cy="${L.cy - r * 0.28}" r="${r * 0.2}"/><circle cx="${L.cx - r * 0.3}" cy="${L.cy + r * 0.28}" r="${r * 0.2}"/><line x1="${L.cx - r * 0.22}" y1="${L.cy - r * 0.55}" x2="${L.cx + r * 0.22}" y2="${L.cy + r * 0.55}"/></g></svg>`;
-  return `<div class="hrcert">${art}<div class="hrc-text"><h2>Certificate of Completion</h2><b class="hrc-big">${esc(fullname(who))}</b><span>has successfully completed</span><b class="hrc-big">${esc(c.fullname)}</b><span>on</span><b class="hrc-big">${esc(C.hrCertDate(iss.time))}</b></div>
+  return `<div class="hrcert">${art}<div class="hrc-text"><h2>Certificate of Completion</h2><b class="hrc-big">${esc(fullname(who))}</b><span>has successfully completed</span><b class="hrc-big">${esc(c.certName || c.fullname)}</b><span>on</span><b class="hrc-big">${esc(C.hrCertDate(iss.time))}</b></div>
     <span class="hrc-code">Certificate code ${esc(iss.code)}${url ? ` · verify at ${esc(url)}` : ''}</span></div>`;
 }
 const LI_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg>';
@@ -559,7 +559,7 @@ function certificateHTML(m, c, iss, who) {
   if (c.hr) return hrCertificateHTML(c, iss, who);
   return `<div class="cert tpl-${esc(c.certTemplate || cs.template || 'classic')}"><div class="row" style="justify-content:center">${LOGO}<b style="font-family:var(--f-display)">${esc(S.site.name)}</b></div>
     <h2>Certificate of Completion</h2><p class="eyebrow">This certifies that</p><div class="who">${esc(fullname(who))}</div>
-    <p>${esc(cs.body || 'has successfully completed')}</p><p style="font-size:1.25rem;font-weight:650;margin-top:6px">${esc(c.fullname)}</p>${iss.grade != null ? `<p class="small" style="margin-top:6px">Final course grade: ${iss.grade.toFixed(1)}%</p>` : ''}
+    <p>${esc(cs.body || 'has successfully completed')}</p><p style="font-size:1.25rem;font-weight:650;margin-top:6px">${esc(c.certName || c.fullname)}</p>${iss.grade != null ? `<p class="small" style="margin-top:6px">Final course grade: ${iss.grade.toFixed(1)}%</p>` : ''}
     <div class="meta"><span><b>Date</b>${fmtDateOnly(iss.time)}</span>${iss.expires ? `<span><b>Valid until</b>${fmtDateOnly(iss.expires)}</span>` : ''}<span><b>Verification code</b><span class="mono">${esc(iss.code)}</span></span></div>
     ${url ? `<p class="cert-verify">Verify at ${esc(url)}</p>` : ''}</div>`;
 }
@@ -568,7 +568,7 @@ BODIES.certificate = (m, c) => {
   if (h.isLearner(c.id)) {
     const iss = S.certIssued.filter(x => x.cmid === m.id && x.userId === S.me && !x.archived)[0];
     const prev = S.certIssued.filter(x => x.cmid === m.id && x.userId === S.me && x.archived).sort((a, b) => b.time - a.time)[0];
-    if (iss) html += `${certificateHTML(m, c, iss, me())}<div class="row noprint" style="justify-content:center;margin-top:16px">${B.server ? `<a class="btn primary" href="${B.certPdfUrl(iss.code)}" target="_blank" rel="noopener">Download PDF</a>` : ''}<a class="btn linkedin" href="${esc(C.linkedinUrl(S, iss, c.fullname))}" target="_blank" rel="noopener">${LI_ICON}Add to LinkedIn</a><span class="muted small">Anyone can check it with the code on the ${esc(S.site.name)} verification page.</span></div>`;
+    if (iss) html += `${certificateHTML(m, c, iss, me())}<div class="row noprint" style="justify-content:center;margin-top:16px">${B.server ? `<a class="btn primary" href="${B.certPdfUrl(iss.code)}" target="_blank" rel="noopener">Download PDF</a>` : ''}<a class="btn linkedin" href="${esc(C.linkedinUrl(S, iss, c.certName || c.fullname))}" target="_blank" rel="noopener">${LI_ICON}Add to LinkedIn</a><span class="muted small">Anyone can check it with the code on the ${esc(S.site.name)} verification page.</span></div>`;
     else { const why = h.certEligible(m, S.me), prog = h.progress(c.id, S.me), tot = h.courseTotal(c.id, S.me);
       const fb = h.courseMods(c.id).filter(x => x.type === 'feedback' && x.visible);
       html += `${prev ? `<div class="card" style="margin-bottom:14px;background:var(--warn-soft);border-color:transparent"><b>Recertification in progress.</b> Your previous certificate (${esc(prev.code)}) ${prev.expires > now() ? `is valid until ${fmtDateOnly(prev.expires)}` : `expired on ${fmtDateOnly(prev.expires)}`}. Complete the course again to renew it.</div>` : ''}

@@ -927,7 +927,7 @@ function issueCert(S, env, h, m, uid) {
   const code = (env.uid('') + env.uid('')).replace(/[^a-z0-9]/gi, '').slice(0, 10).toUpperCase();
   const t = env.now(), expires = m.validityDays ? t + m.validityDays * D : null;
   const c = {id:env.uid('ci'), cmid:m.id, userId:uid, code, time:t, expires, grade:h.courseTotal(m.courseId, uid)}; S.certIssued.push(c);
-  notifyT(S, env, 'certificate', uid, {course:h.course(m.courseId)?.fullname, code, expiry:expires ? ` It is valid until ${fmtD(expires)}.` : '', short:h.course(m.courseId)?.fullname, linkedin:linkedinUrl(S, c, h.course(m.courseId)?.fullname)}, 'mod', m.id);
+  notifyT(S, env, 'certificate', uid, {course:h.course(m.courseId)?.fullname, code, expiry:expires ? ` It is valid until ${fmtD(expires)}.` : '', short:h.course(m.courseId)?.fullname, linkedin:linkedinUrl(S, c, h.course(m.courseId)?.certName || h.course(m.courseId)?.fullname)}, 'mod', m.id);
   log(S, env, uid, `Certificate issued: ${code}`, m.courseId);
   return c;
 }
@@ -1183,6 +1183,7 @@ op('courseSettings', (S, h, p, env) => {
   if (p.hr !== undefined && !!p.hr !== !!c.hr) { need(h.isAdmin() || h.isModerator(), 'Only administrators and content moderators can make a course an HR course.');
     need(!S.enrol.some(e => e.courseId === c.id && h.isLearner(c.id, e.userId)), 'People are already enrolled in this course, so it cannot change between HR course and regular course. Clone it instead.', 400);
     if (p.hr) c.hr = true; else delete c.hr; }
+  if (p.certName !== undefined) { const t = str(p.certName, 200).trim(); if (t) c.certName = t; else delete c.certName; }
   if (p.certText !== undefined) { const t = str(p.certText, 400).trim(); if (t) c.certText = t; else delete c.certText; }
   if (p.certTemplate !== undefined) { const t = String(p.certTemplate || ''); need(!t || CERT_TEMPLATES.includes(t), 'Unknown certificate design.', 400); if (t) c.certTemplate = t; else delete c.certTemplate; }
   Object.assign(c, {fullname:req(p.fullname, 'Full name', 200), shortname, catId:h.cat(p.catId) ? p.catId : c.catId, summary:str(p.summary), visible:!!p.visible, selfenrol:!!p.selfenrol && !c.hr, hours:Math.max(0, Number(p.hours) || 0), sequential:!!p.sequential});

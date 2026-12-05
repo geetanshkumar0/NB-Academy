@@ -263,12 +263,12 @@ function setTeamsAtStart(list) {
 function certDesignAtStart(list) {
   const done = S.site.certDesignSet || (S.site.certDesignSet = {});
   const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
-  for (const {course, template, text} of list || []) {
-    const key = norm(course) + ' = ' + template + (text ? ' / ' + crypto.createHash('sha256').update(text).digest('hex').slice(0, 8) : ''); if (done[key]) continue;
+  for (const {course, template, text, name} of list || []) {
+    const key = norm(course) + ' = ' + template + (text ? ' / ' + crypto.createHash('sha256').update(text).digest('hex').slice(0, 8) : '') + (name ? ' / name ' + name : ''); if (done[key]) continue;
     if (!Core.CERT_TEMPLATES.includes(template)) { console.log(`Certificate design "${template}" is unknown; skipped`); continue; }
     const found = S.courses.filter(c => c.status !== 'archived' && (norm(c.fullname) === norm(course) || norm(c.shortname) === norm(course)));
     if (!found.length) { console.log(`Certificate design for "${course}": no matching course; skipped (tried again at the next start)`); continue; }
-    for (const c of found) { c.certTemplate = template; if (text) c.certText = String(text).slice(0, 400); Core._.audit(S, env, null, 'Certificate design changed', c.shortname, `${template}${text ? ', with its own wording' : ''} (server configuration)`); }
+    for (const c of found) { c.certTemplate = template; if (text) c.certText = String(text).slice(0, 400); if (name) c.certName = String(name).slice(0, 200); Core._.audit(S, env, null, 'Certificate design changed', c.shortname, `${template}${text ? ', with its own wording' : ''} (server configuration)`); }
     done[key] = Date.now(); store.save(S);
   }
 }
@@ -969,7 +969,7 @@ function eliteFor(r) {
 }
 function certPdfFor(code) {
   const r = certLookup(code); if (!r) return null; const b = S.site.branding || {}, cs = S.site.cert || {};
-  return certificatePdf({site:S.site.name, name:r.u ? Core.personName(r.u) : 'Former user', course:r.course?.fullname || '', date:new Date(r.c.time).toDateString(), expires:r.c.expires ? new Date(r.c.expires).toDateString() : '', code:r.c.code, grade:r.c.grade, verifyUrl:`${siteUrl() || ''}/cert/${r.c.code}`.replace(/^\/cert/, '/cert'), primary:b.primary, accent:b.accent, template:r.course?.certTemplate || (r.course?.hr ? 'hr' : cs.template), ...eliteFor(r), dateText:new Date(r.c.time).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric', timeZone:'Asia/Kolkata'}), art:Core.HR_CERT_ART, ...(r.course?.hr ? {date:Core.hrCertDate(r.c.time)} : {}), signatureName:cs.signatureName, signatureTitle:cs.signatureTitle, body:cs.body});
+  return certificatePdf({site:S.site.name, name:r.u ? Core.personName(r.u) : 'Former user', course:r.course?.certName || r.course?.fullname || '', date:new Date(r.c.time).toDateString(), expires:r.c.expires ? new Date(r.c.expires).toDateString() : '', code:r.c.code, grade:r.c.grade, verifyUrl:`${siteUrl() || ''}/cert/${r.c.code}`.replace(/^\/cert/, '/cert'), primary:b.primary, accent:b.accent, template:r.course?.certTemplate || (r.course?.hr ? 'hr' : cs.template), ...eliteFor(r), dateText:new Date(r.c.time).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric', timeZone:'Asia/Kolkata'}), art:Core.HR_CERT_ART, ...(r.course?.hr ? {date:Core.hrCertDate(r.c.time)} : {}), signatureName:cs.signatureName, signatureTitle:cs.signatureTitle, body:cs.body});
 }
 
 /* ---------- Login helpers ---------- */
