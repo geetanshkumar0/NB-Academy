@@ -469,6 +469,34 @@ function markCompletedAtStart(list) {
     (S.site.markedCompleted ||= {})[key] = Date.now(); store.save(S);
   }
 }
+/* Once at start-up: new due date for every learner of an HR course who has not finished it (server/site-admins.js
+   `hrDue` [{course, due:'YYYY-MM-DDTHH:MM' India time, run}]), course by exact short name, else full name (not archived).
+   Reminders already sent are not repeated, a "missed" alert waits for the new date, and each person gets the
+   hrDueChanged email (new date and time, their progress, link). */
+function hrDueAtStart(list) {
+  const done = S.site.hrDueSet || (S.site.hrDueSet = {});
+  const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
+  for (const {course, due, run} of list || []) {
+    const key = norm(course) + ' @ ' + due + (run ? ' #' + run : ''); if (done[key]) continue;
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(due || ''); if (!m) { console.log(`HR due date "${due}" is not YYYY-MM-DDTHH:MM; skipped`); continue; }
+    const t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) - 330 * 6e4;
+    const live = S.courses.filter(c => c.status !== 'archived'); let cs = live.filter(c => norm(c.shortname) === norm(course)); if (!cs.length) cs = live.filter(c => norm(c.fullname) === norm(course));
+    if (cs.length !== 1) { Core._.audit(S, env, null, 'Start-up job skipped: HR due date', course, `${cs.length} courses match`); done[key] = Date.now(); store.save(S); continue; }
+    const c = cs[0], h = Core.H(S, null); let n = 0;
+    const day = new Date(t).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric', timeZone:'Asia/Kolkata'}), time = new Date(t).toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit', timeZone:'Asia/Kolkata'});
+    const today = day === new Date().toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric', timeZone:'Asia/Kolkata'}), dueText = `${today ? 'today, ' : ''}${day}, ${time} IST`;
+    for (const e of S.enrol.filter(x => x.courseId === c.id && !x.completedAt && h.isLearner(c.id, x.userId))) {
+      const u = h.user(e.userId); if (!u || (u.suspended && !u.hrTemp)) continue;
+      if (u.suspended && u.hrExpired) { u.suspended = false; delete u.hrExpired; delete u.inactiveSince; } // access ended by the old date: back until the new one
+      e.due = t; e.hrRem = [2, 1]; e.hrMissed = false; e.remindersSent = []; e.lockNotified = false;
+      Core._.notifyT(S, env, 'hrDueChanged', u.id, {course:c.fullname, due:dueText, progress:Core.H(S, u.id).progress(c.id, u.id), short:`Due ${dueText}`}, 'course', c.id);
+      n++;
+    }
+    Core._.audit(S, env, null, 'HR due date changed', c.shortname, `${n} learners: due ${Core._.fmtD(t)}; each emailed (server configuration)`);
+    console.log(`HR due date for "${c.fullname}": ${n} learners now due ${Core._.fmtD(t)}.`);
+    done[key] = Date.now(); store.save(S);
+  }
+}
 /* Once at start-up: make a course an HR course (server/site-admins.js `makeHR`), by full or short name. Its learners stay
    enrolled with their progress and become HR enrolments (HR Analytics); due dates already passed raise no "missed" alerts. */
 function makeHRAtStart(list) {
@@ -613,6 +641,7 @@ if (!DEMO) try { addBadgeAtStart(siteConfig.addBadge); } catch (e) { console.log
 if (!DEMO) try { openCoursesAtStart(siteConfig.openCourses); } catch (e) { console.log('Opening courses failed: ' + e.message); }
 if (!DEMO) try { setNamesAtStart(siteConfig.setNames); } catch (e) { console.log('Setting names failed: ' + e.message); }
 if (!DEMO) try { markCompletedAtStart(siteConfig.markCompleted); } catch (e) { console.log('Marking completed failed: ' + e.message); }
+if (!DEMO) try { hrDueAtStart(siteConfig.hrDue); } catch (e) { console.log('HR due dates failed: ' + e.message); }
 if (!DEMO) try { makeHRAtStart(siteConfig.makeHR); } catch (e) { console.log('HR courses at start-up failed: ' + e.message); }
 if (!DEMO) try { setDueAtStart(siteConfig.setDue); } catch (e) { console.log('Due dates at start-up failed: ' + e.message); }
 if (!DEMO) try { mergeCoursesAtStart(siteConfig.mergeCourses); } catch (e) { console.log('Move learners at start-up failed: ' + e.message); }
@@ -1259,4 +1288,4 @@ if (require.main === module) {
   const stop = () => { try { store.save(S); } catch (x) {} process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
-module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, setNamesAtStart, markCompletedAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
+module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, setNamesAtStart, markCompletedAtStart, hrDueAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};

@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, setNamesAtStart, markCompletedAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, setNamesAtStart, markCompletedAtStart, hrDueAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -2462,4 +2462,18 @@ test('HR courses: the assignment email says "NoBroker has assigned you"; HR cand
   assert.match(b, /if \(!u\.prefsSet && !u\.hrTemp\) return 'prefs';/); assert.match(b, /me\(\)\?\.hrTemp \? '' : '<button data-go="prefs">Accessibility<\/button>'/);
   assert.match(vm, /\$\{u\.hrTemp \? '' : `<section class="card stack"><h2>Accessibility<\/h2>/);
   const T = getState(), u = T.users.find(x => x.email === 'cand.sender@corp.example'); T.enrol = T.enrol.filter(e => e.userId !== u.id); T.users = T.users.filter(x => x.id !== u.id);
+});
+
+test('hrDue in site-admins.js: unfinished learners of an HR course get the new due date (India time) and one email; finished ones are left alone', () => {
+  const S = getState(), cat = S.courses[0].catId, now = Date.now();
+  S.courses.push({id:'c_hd', fullname:'Due Test Course', shortname:'HD-1', catId:cat, summary:'', visible:true, status:'published', hr:true, sections:[{id:'s_hd', name:'General', mods:[]}]});
+  S.enrol.push({id:'e_hd1', courseId:'c_hd', userId:'u4', role:'student', time:now, hr:true, due:now + 864e5, hrRem:[], hrMissed:true}, {id:'e_hd2', courseId:'c_hd', userId:'u5', role:'student', time:now, hr:true, due:now, completedAt:now});
+  const before = S.outbox.length; hrDueAtStart([{course:'HD-1', due:'2026-12-05T19:00'}]);
+  const e = S.enrol.find(x => x.id === 'e_hd1'); assert.equal(e.due, Date.UTC(2026, 11, 5, 13, 30), '7 PM IST'); assert.equal(e.hrMissed, false); assert.deepEqual(e.hrRem, [2, 1]);
+  assert.equal(S.enrol.find(x => x.id === 'e_hd2').due, now, 'completed: unchanged');
+  const mails = S.outbox.slice(before).filter(m => m.key === 'hrDueChanged'); assert.equal(mails.length, 1); assert.equal(mails[0].userId, 'u4');
+  assert.match(mails[0].subject, /5 December 2026, 7:00 PM IST/); assert.match(mails[0].body, /Please complete it by .*7:00 PM IST/);
+  hrDueAtStart([{course:'HD-1', due:'2026-12-05T19:00'}]); assert.equal(S.outbox.filter(m => m.key === 'hrDueChanged' && m.userId === 'u4').length, 1, 'once');
+  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /\{course:'PoSH Comprehensive V2', due:'2026-12-05T19:00'\}/);
+  S.enrol = S.enrol.filter(x => x.courseId !== 'c_hd'); S.courses = S.courses.filter(c => c.id !== 'c_hd');
 });
