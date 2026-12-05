@@ -262,6 +262,7 @@ module.exports = {
   markCompleted: [
     {email:'heena.mirza@nobroker.in', course:'PoSH Comprehensive V2'},   // 5 Dec 2026
     {email:'bala.subrahmanyam@nobroker.in', course:'PoSH Comprehensive V2', fullScore:true},   // 5 Dec 2026, every graded activity at 100%
+    {email:'tanya.chugh@nobroker.in', course:'PoSH Comprehensive V2', fullScore:true},   // 5 Dec 2026, every graded activity at 100%
   ],
   // Once at start-up: new due date (India time) for every learner of an HR course who has not finished; each gets the
   // 'HR course due date changed' email.
