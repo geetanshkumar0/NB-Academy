@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, setNamesAtStart, markCompletedAtStart, hrDueAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, setNamesAtStart, markCompletedAtStart, hrDueAtStart, hrRemindAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -2476,4 +2476,16 @@ test('hrDue in site-admins.js: unfinished learners of an HR course get the new d
   hrDueAtStart([{course:'HD-1', due:'2026-12-05T19:00'}]); assert.equal(S.outbox.filter(m => m.key === 'hrDueChanged' && m.userId === 'u4').length, 1, 'once');
   assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /\{course:'PoSH Comprehensive V2', due:'2026-12-05T19:00'\}/);
   S.enrol = S.enrol.filter(x => x.courseId !== 'c_hd'); S.courses = S.courses.filter(c => c.id !== 'c_hd');
+});
+
+test('hrRemind in site-admins.js: one reminder with the due date and time to every unfinished learner of an HR course', () => {
+  const S = getState(), cat = S.courses[0].catId, now = Date.now(), due = Date.UTC(2026, 11, 5, 13, 30);
+  S.courses.push({id:'c_hr9', fullname:'Remind Test Course', shortname:'HR-9', catId:cat, summary:'', visible:true, status:'published', hr:true, sections:[{id:'s_hr9', name:'General', mods:[]}]});
+  S.enrol.push({id:'e_hr91', courseId:'c_hr9', userId:'u4', role:'student', time:now, hr:true, due}, {id:'e_hr92', courseId:'c_hr9', userId:'u5', role:'student', time:now, hr:true, due, completedAt:now});
+  const before = S.outbox.length; hrRemindAtStart([{course:'HR-9', run:1}]);
+  const mails = S.outbox.slice(before).filter(m => m.key === 'hrDueToday'); assert.equal(mails.length, 1); assert.equal(mails[0].userId, 'u4');
+  assert.match(mails[0].body, /is due (today, |on )5 December 2026, at 7:00 PM IST/);
+  hrRemindAtStart([{course:'HR-9', run:1}]); assert.equal(S.outbox.filter(m => m.key === 'hrDueToday' && m.userId === 'u4').length, 1, 'once');
+  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /hrRemind: \[\s*\{course:'PoSH Comprehensive V2', run:1\}/);
+  S.enrol = S.enrol.filter(x => x.courseId !== 'c_hr9'); S.courses = S.courses.filter(c => c.id !== 'c_hr9');
 });
