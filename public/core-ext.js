@@ -230,6 +230,19 @@ VIEW_HOOKS.push((S, h, V) => {
   V.npsPending = npsPending(S, h.meId);
 });
 Core.npsPending = npsPending; Core.NPS_SINCE = NPS_SINCE;
+/* Mark a learner's course as completed: every tracked activity counts as done (S.markedDone, records kept as they are),
+   then the usual completion runs (course completed, certificate, badges). Administrators, or HR staff for HR courses. */
+op('markCompleted', (S, h, p, env) => {
+  const c = h.course(p.cid); need(c, 'Course not found.', 404);
+  need(h.isAdmin() || (c.hr && h.hrAccess()), 'Only administrators (or HRBPs, for HR courses) can mark a course as completed.');
+  const u = h.user(p.userId); need(u && h.isLearner(c.id, u.id), 'This person is not a learner in the course.', 400);
+  S.markedDone ||= {}; const hu = H(S, u.id); let n = 0;
+  for (const m of hu.courseMods(c.id).filter(hu.trackable)) if (m.type !== 'certificate' && !hu.isDone(m, u.id)) { S.markedDone[u.id + ':' + m.id] = env.now(); n++; }
+  checkBadges(S, env, u.id, c.id);
+  const e = hu.enrolOf(c.id, u.id), cert = S.certIssued.find(x => x.userId === u.id && h.courseMods(c.id).some(m => m.id === x.cmid) && !x.archived);
+  audit(S, env, h.meId, 'Marked as completed', personName(u), `${c.shortname}: ${n} activities marked done${cert ? ', certificate ' + cert.code : ''}`);
+  return {activities:n, completed:!!e?.completedAt, certificate:cert?.code || null};
+});
 /* HR Participants: take people who have left the company out of every HR course at once. Records stay (as with
    "Remove from course"); queued HR emails to them are dropped; temporary accounts are made inactive; an administrator
    may also make a regular account inactive (`deactivate`). */

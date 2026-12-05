@@ -186,6 +186,7 @@ function H(S, meId) {
   h.courseTotal = (cid, uid) => { let g = 0, mx = 0; for (const m of h.gradeable(cid)) { if (!m.visible) continue; const v = h.gradeFor(m, uid); if (v != null) { g += v; mx += h.itemMax(m); } } return mx ? g / mx * 100 : null; };
   h.trackable = m => m.visible && m.type !== 'label' && m.type !== 'certificate' && !m.pretest && !(m.type === 'forum' && m.news);
   h.isDone = (m, uid) => {
+    if (m.type !== 'certificate' && S.markedDone?.[uid + ':' + m.id]) return true; // marked as completed by an administrator or HRBP
     switch (m.type) {
       case 'assign': return h.subOf(m.id, uid)?.status === 'submitted';
       case 'quiz': { if (!m.gradepass || m.pretest) return h.attemptsOf(m.id, uid).length > 0; const p = h.quizPercent(m, uid); return p != null && p >= m.gradepass; }
@@ -642,7 +643,7 @@ function defaultSite() {
 }
 function emptyState() {
   return {version:VERSION, site:defaultSite(),
-    users:[], roles:clone(BUILTIN_ROLES), sysroles:[], categories:[], courses:[], mods:{}, enrol:[], groups:[], completion:{},
+    users:[], roles:clone(BUILTIN_ROLES), sysroles:[], categories:[], courses:[], mods:{}, enrol:[], groups:[], completion:{}, markedDone:{},
     submissions:[], attempts:[], posts:[], messages:[], notifications:[], badges:[], badgeIssued:[], certIssued:[],
     lessonAttempts:[], glossary:[], choiceAnswers:[], wsSubs:[], wsAllocs:[], files:[], logs:[], access:{},
     cohorts:[], paths:[], rules:[], accessRequests:[], liveSignups:[], feedbackResponses:[], qbank:[], courseVersions:[], outbox:[], audit:[], tokens:[], chats:[], chatMessages:[], sessions:[], npsResponses:[], supportThreads:[], supportMsgs:[],
@@ -651,7 +652,7 @@ function emptyState() {
 /* Collections, used by the server for persistence */
 const ARRAYS = ['users', 'roles', 'sysroles', 'categories', 'courses', 'enrol', 'groups', 'submissions', 'attempts', 'posts', 'messages', 'notifications', 'badges', 'badgeIssued', 'certIssued', 'lessonAttempts', 'glossary', 'choiceAnswers', 'wsSubs', 'wsAllocs', 'files', 'logs',
   'cohorts', 'paths', 'rules', 'accessRequests', 'liveSignups', 'feedbackResponses', 'qbank', 'courseVersions', 'outbox', 'audit', 'tokens', 'chats', 'chatMessages', 'sessions', 'supportThreads', 'supportMsgs', 'npsResponses'];
-const MAPS = ['mods', 'completion', 'access', 'resume', 'extraAttempts'];
+const MAPS = ['mods', 'completion', 'access', 'resume', 'extraAttempts', 'markedDone'];
 
 /* ---------------- SHA-256 (pure JS, used for the audit hash chain) ---------------- */
 function sha256(msg) {
@@ -1983,6 +1984,7 @@ function view(S, meId) {
   const own = x => x.userId === meId;
   const ok = x => modVisible(x.cmid) && (own(x) || allIn(x.cmid) || oversee(x.userId));
   V.completion = Object.fromEntries(Object.entries(S.completion).filter(([k]) => { const [u, m] = k.split(':'); return u === meId || allIn(m) || (oversee(u) && modVisible(m)); }));
+  V.markedDone = Object.fromEntries(Object.entries(S.markedDone || {}).filter(([k]) => { const [u, m] = k.split(':'); return u === meId || allIn(m) || (oversee(u) && modVisible(m)); }));
   V.submissions = S.submissions.filter(ok).map(x => own(x) || allIn(x.cmid) ? clone(x) : {...clone(x), text:'', files:[], feedback:''});
   V.attempts = S.attempts.filter(ok).map(x => own(x) || allIn(x.cmid) ? clone(x) : {...clone(x), answers:{}, review:null});
   V.lessonAttempts = clone(S.lessonAttempts.filter(ok));

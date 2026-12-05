@@ -257,6 +257,10 @@ module.exports = {
   setNames: [
     {email:'preetham.kumari@nobroker.in', fullname:'Preetham Kumari'},   // 4 Dec 2026
   ],
+  // Once at start-up: mark a learner's course as completed (all activities done; certificate and badges issued as usual).
+  markCompleted: [
+    {email:'heena.mirza@nobroker.in', course:'PoSH Comprehensive V2'},   // 5 Dec 2026
+  ],
   unenrolLearner: [
     'geetansh.kumar@nobroker.in',     // requested 10 Nov 2026
   ],

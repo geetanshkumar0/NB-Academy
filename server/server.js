@@ -453,6 +453,22 @@ function setNamesAtStart(list) {
     done[key] = Date.now(); store.save(S);
   }
 }
+/* Once at start-up: mark a learner's course as completed (server/site-admins.js `markCompleted` [{email, course}]), course by
+   exact short name, else full name (not archived); same as op markCompleted (activities done, certificate, badges). */
+function markCompletedAtStart(list) {
+  const done = S.site.markedCompleted || (S.site.markedCompleted = {});
+  const norm = x => String(x || '').toLowerCase().replace(/[\u2010-\u2015-]/g, '-').replace(/\s+/g, ' ').trim();
+  for (const {email, course} of list || []) {
+    const key = norm(email) + ' / ' + norm(course); if (done[key]) continue;
+    const u = S.users.find(x => norm(x.email) === norm(email)), live = S.courses.filter(c => c.status !== 'archived');
+    let cs = live.filter(c => norm(c.shortname) === norm(course)); if (!cs.length) cs = live.filter(c => norm(c.fullname) === norm(course));
+    const admin = S.users.find(x => x.builtinAdmin && !x.suspended) || S.users.find(x => x.admin && !x.suspended);
+    if (!u || cs.length !== 1 || !admin) { Core._.audit(S, env, null, 'Start-up job skipped: mark completed', `${email} / ${course}`, `${u ? '' : 'no account with this email; '}${cs.length} courses match${admin ? '' : '; no administrator'}`); done[key] = Date.now(); store.save(S); continue; }
+    try { mutate(() => Core._.OPS.markCompleted(S, Core.H(S, admin.id), {cid:cs[0].id, userId:u.id}, env)); }
+    catch (e) { Core._.audit(S, env, null, 'Start-up job skipped: mark completed', `${email} / ${course}`, e.message); }
+    (S.site.markedCompleted ||= {})[key] = Date.now(); store.save(S);
+  }
+}
 /* Once at start-up: make a course an HR course (server/site-admins.js `makeHR`), by full or short name. Its learners stay
    enrolled with their progress and become HR enrolments (HR Analytics); due dates already passed raise no "missed" alerts. */
 function makeHRAtStart(list) {
@@ -596,6 +612,7 @@ if (!DEMO) try { certDesignAtStart(siteConfig.certDesign); } catch (e) { console
 if (!DEMO) try { addBadgeAtStart(siteConfig.addBadge); } catch (e) { console.log('Adding badges failed: ' + e.message); }
 if (!DEMO) try { openCoursesAtStart(siteConfig.openCourses); } catch (e) { console.log('Opening courses failed: ' + e.message); }
 if (!DEMO) try { setNamesAtStart(siteConfig.setNames); } catch (e) { console.log('Setting names failed: ' + e.message); }
+if (!DEMO) try { markCompletedAtStart(siteConfig.markCompleted); } catch (e) { console.log('Marking completed failed: ' + e.message); }
 if (!DEMO) try { makeHRAtStart(siteConfig.makeHR); } catch (e) { console.log('HR courses at start-up failed: ' + e.message); }
 if (!DEMO) try { setDueAtStart(siteConfig.setDue); } catch (e) { console.log('Due dates at start-up failed: ' + e.message); }
 if (!DEMO) try { mergeCoursesAtStart(siteConfig.mergeCourses); } catch (e) { console.log('Move learners at start-up failed: ' + e.message); }
@@ -1242,4 +1259,4 @@ if (require.main === module) {
   const stop = () => { try { store.save(S); } catch (x) {} process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }
-module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, setNamesAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};
+module.exports = {server, getState:() => S, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, setNamesAtStart, markCompletedAtStart, mailPause:(v, reset) => (v === undefined ? mailPauseUntil : (mailPauseUntil = v, reset ? (mailPauses = 0) : 0, mailPauseUntil)), deliverMail, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store:() => store};

@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nbacademy-test-'));
 process.env.NB_DATA_DIR = dir;
 process.env.NB_DEMO = '1'; // the tests run against the demo data
 process.env.NB_REMOVE_ACCOUNTS = ''; // the tests use the demo accounts; removal is tested directly below
-const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, setNamesAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
+const {server, getState, deliverMail, runTick, syncHRSheet, setDueAtStart, makeHRAtStart, addCertificateAtStart, linkedinFollowUpAtStart, moveHRLearnersAtStart, setTeamsAtStart, certDesignAtStart, deleteCoursesAtStart, addBadgeAtStart, openCoursesAtStart, restoreCoursesAtStart, keepCourseAtStart, setNamesAtStart, markCompletedAtStart, mailPause, removeAccounts, unenrolLearner, mergeCoursesAtStart, removeDemoData, _store} = require('../server/server.js');
 const Core = require('../public/core.js');
 let base;
 const extras = [];
@@ -2106,6 +2106,25 @@ test('End-of-course feedback: after finishing a course a learner must answer two
   const ui = fs.readFileSync(path.join(__dirname, '../public/js/actions-ext.js'), 'utf8'); assert.match(ui, /function syncNps\(\)/); assert.match(ui, /Was it easy for you to navigate through the tool\?/); assert.match(ui, /Please tell us how we can make this course better\./);
   assert.match(fs.readFileSync(path.join(__dirname, '../public/js/views-admin.js'), 'utf8'), /\['feedback', 'Course feedback', 'site:config'\]/);
   const T = getState(); T.npsResponses = T.npsResponses.filter(r => r.courseId !== 'c_nps'); T.enrol = T.enrol.filter(e => e.courseId !== 'c_nps'); T.courses = T.courses.filter(c => c.id !== 'c_nps');
+});
+
+test('markCompleted: an administrator (or HRBP for HR courses) marks a learner\'s course completed; activities count as done, the certificate is issued', async () => {
+  const S = getState(), cat = S.courses[0].catId, now = Date.now();
+  S.mods.m_mc1 = {id:'m_mc1', courseId:'c_mc', type:'scorm', name:'Episode 1', visible:true}; S.mods.m_mc2 = {id:'m_mc2', courseId:'c_mc', type:'quiz', name:'Final quiz', visible:true, gradepass:80, questions:[]};
+  S.mods.m_mc3 = {id:'m_mc3', courseId:'c_mc', type:'certificate', name:'Certificate of completion', visible:true, requireCompletion:true, autoIssue:true};
+  S.courses.push({id:'c_mc', fullname:'Mark Done Course', shortname:'MC-1', catId:cat, summary:'', visible:true, status:'published', hr:true, sections:[{id:'s_mc', name:'General', mods:['m_mc1', 'm_mc2', 'm_mc3']}]});
+  S.enrol.push({id:'e_mc1', courseId:'c_mc', userId:'u4', role:'student', time:now, hr:true});
+  assert.equal((await op(await login('rohan'), 'markCompleted', {cid:'c_mc', userId:'u4'})).status, 403);
+  markCompletedAtStart([{email:S.users.find(u => u.id === 'u4').email, course:'MC-1'}, {email:'nobody@nowhere.example', course:'MC-1'}]);
+  const T = getState(), e = T.enrol.find(x => x.id === 'e_mc1'); assert.ok(e.completedAt, 'course completed');
+  assert.ok(T.markedDone['u4:m_mc1'] && T.markedDone['u4:m_mc2']); assert.ok(T.certIssued.some(c => c.cmid === 'm_mc3' && c.userId === 'u4'), 'certificate issued');
+  assert.ok(T.audit.some(x => x.action === 'Marked as completed' && /MC-1: 2 activities marked done, certificate/.test(x.detail)));
+  assert.ok(T.audit.some(x => x.action === 'Start-up job skipped: mark completed' && /nobody@nowhere/.test(x.target)));
+  const asha = await login('asha'), st = (await call('GET', '/api/state', null, asha)).json.state; assert.ok(st.markedDone['u4:m_mc1'], 'the learner sees the activities as done');
+  assert.match(fs.readFileSync(path.join(__dirname, '../server/site-admins.js'), 'utf8'), /\{email:'heena\.mirza@nobroker\.in', course:'PoSH Comprehensive V2'\}/);
+  T.certIssued = T.certIssued.filter(c => c.cmid !== 'm_mc3'); T.enrol = T.enrol.filter(x => x.courseId !== 'c_mc'); T.courses = T.courses.filter(c => c.id !== 'c_mc');
+  for (const k of ['m_mc1', 'm_mc2', 'm_mc3']) { delete T.mods[k]; delete T.markedDone['u4:' + k]; }
+  T.npsResponses = (T.npsResponses || []).filter(r => r.courseId !== 'c_mc');
 });
 
 test('accounts listed for removal are deleted at start-up, but never a built-in administrator', async () => {
