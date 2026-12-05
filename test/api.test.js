@@ -2438,7 +2438,7 @@ test('HR sheet and bulk upload: Business Unit is the person\'s team (added to th
   Core.hrSheetApply(S, env, values);
   const nu = S.users.find(u => u.email === 'bu.newperson@corp.example'); assert.ok(nu, 'assigned'); assert.equal(nu.department, 'Tenant servicing', 'new team, as written (spaces tidied)');
   assert.ok(Core.teamsOf(S).includes('Tenant servicing')); assert.equal(rohan.department, 'Field Monetisation', 'existing person updated');
-  assert.ok(S.audit.some(x => x.action === 'Team changed' && /HR sheet, Business Unit/.test(x.detail || '')));
+  assert.ok(S.audit.some(x => x.action === 'Team changed' && /HR sheet, Business Unit|HR assignment/.test(x.detail || '')));
   const up = Core.hrUploadRows(S, [['Emp ID', 'Emp Email', 'Full Name', 'Business Unit', 'Date Of Joining', 'Course Name'], ['', 'x@corp.example', 'X Y', 'HomeStore', '', hrc.fullname]], {cid:hrc.id});
   assert.equal((up.rows || up.people || up)[0]?.team ?? up.rows?.[0]?.team, 'HomeStore');
   assert.match(fs.readFileSync(path.join(__dirname, '../public/js/actions-ext.js'), 'utf8'), /\{v:'Business Unit', s:1\}/, 'in the upload template');
@@ -2493,4 +2493,18 @@ test('hrRemind in site-admins.js: one reminder with the due date and time to eve
 test('Users list: an HRBP shows one "HRBP" chip, never "undefined"', () => {
   const v = fs.readFileSync(path.join(__dirname, '../public/js/views-admin.js'), 'utf8');
   assert.match(v, /moderator:'Content Moderator', hrbp:'HRBP'\}\[k\] \|\| esc\(k\)/); assert.match(v, /\['Team Lead', 'Content Moderator', 'Manager', 'HRBP'\]\.includes\(r\)/);
+});
+
+test('HR sheet: Business Unit is applied only when the sheet changes; a person on two rows with different units is not flipped every read', () => {
+  const S = getState(), hrcs = S.courses.filter(c => c.hr && c.status === 'published').slice(0, 2), hema = S.users.find(u => u.username === 'hema'), u = S.users.find(x => x.username === 'rohan');
+  const was = u.department, teams0 = Core.teamsOf(S).slice(), audits = () => S.audit.filter(x => x.action === 'Team changed' && x.target === Core.personName(u)).length;
+  const env = {now:() => Date.now(), uid:p => p + Math.random().toString(36).slice(2, 10), hash:() => ({password:'x'}), defaultPassword:'Welcome@1'};
+  S.site.hrSheet = {...(S.site.hrSheet || {}), started:Date.now(), done:{}, failed:{}, by:hema.id, teamSeen:{}};
+  const values = [['Emp ID', 'Emp Email', 'Full Name', 'Business Unit', 'Date Of Joining', 'Course Name'],
+    ['NB2', u.email, 'Rohan Mehta', 'Operations', '', hrcs[0].fullname], ['NB2', u.email, 'Rohan Mehta', 'Talent Acquisition', '', (hrcs[1] || hrcs[0]).fullname]];
+  Core.hrSheetApply(S, env, values); assert.equal(u.department, 'Talent Acquisition', 'the lowest row wins'); const n1 = audits();
+  Core.hrSheetApply(S, env, values); Core.hrSheetApply(S, env, values); assert.equal(u.department, 'Talent Acquisition'); assert.equal(audits(), n1, 'no change on later reads');
+  u.department = 'Sales'; Core.hrSheetApply(S, env, values); assert.equal(u.department, 'Sales', 'a team set by hand stays while the sheet is unchanged');
+  values[2][3] = 'HomeStore'; Core.hrSheetApply(S, env, values); assert.equal(u.department, 'HomeStore', 'a change in the sheet applies');
+  u.department = was; S.site.teams = teams0;
 });

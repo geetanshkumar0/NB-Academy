@@ -318,6 +318,7 @@ const {sheetDay, dayText, joinBatches} = Core, ymd = (y, m, d) => y * 1e4 + m * 
 const sheetId = v => { const x = String(v || '').trim(), m = x.match(/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/); return m ? m[1] : /^[A-Za-z0-9_-]{20,}$/.test(x) ? x : ''; };
 function hrSheetApply(S, env, values, o = {}) {
   const cfg = S.site.hrSheet; if (!cfg?.sheetId) throw new OpError('No Google Sheet is set up.', 400);
+  const teamOf = new Map();
   const hb = H(S, cfg.by); if (!hb.hrAccess(cfg.by)) throw new OpError('The person who set up the Google Sheet no longer has HR access. An HRBP or administrator needs to save the sheet settings again.', 400);
   const rows = (Array.isArray(values) ? values : []).map(r => (Array.isArray(r) ? r : []).map(v => v == null ? '' : v));
   const hi = rows.slice(0, 10).findIndex(r => r.some(v => /e-?mail/i.test(String(v))));
@@ -336,7 +337,7 @@ function hrSheetApply(S, env, values, o = {}) {
     if (!r.some(v => String(v).trim() !== '')) return; res.rows++;
     const email = cell(C.email).toLowerCase(), name = cell(C.name), empId = cell(C.id), dojRaw = C.doj < 0 ? '' : r[C.doj];
     const teamRaw = cell(C.team);
-    if (teamRaw && !o.preview && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { const u0 = S.users.find(x => String(x.email || '').toLowerCase() === email); if (u0 && !u0.admin) { const t = hrTeam(S, env, teamRaw); if (t && u0.department !== t) { const was = u0.department || ''; u0.department = t; audit(S, env, null, 'Team changed', personName(u0), `${was || 'none'} → ${t} (HR sheet, Business Unit)`); } } }
+    if (teamRaw && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) teamOf.set(email, teamRaw); // a person on several rows: the lowest row wins, applied once below
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return problem(rowNo, email || name || empId, 'No valid email address');
     const names = cell(C.course).split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
     if (!names.length) return problem(rowNo, email, 'Course Name is empty');
@@ -366,6 +367,14 @@ function hrSheetApply(S, env, values, o = {}) {
         if (e && e.hr) { done[p.key] = now; delete failed[p.key]; res.assigned.push({row:p.row, who:p.email, name:p.name, course:p.course}); }
         else { const why = r.skipped?.find(x => String(x.who).toLowerCase() === p.email)?.why || 'Could not be assigned'; failed[p.key] = {sig:p.sig, why}; problem(p.row, p.email, why); }
       }
+    }
+    // Business Unit → team, only when the sheet's value for that person changed since it was last applied (so a person on
+    // several rows with different units, or a team changed by hand in NB Academy, is not flipped back every read)
+    const seen = cfg.teamSeen ||= {};
+    for (const [email, raw] of teamOf) {
+      const k = String(raw).replace(/\s+/g, ' ').trim().toLowerCase(); if (seen[email] === k) continue; seen[email] = k;
+      const u0 = S.users.find(x => String(x.email || '').toLowerCase() === email); if (!u0 || u0.admin) continue;
+      const t = hrTeam(S, env, raw); if (t && u0.department !== t) { const was = u0.department || ''; u0.department = t; audit(S, env, null, 'Team changed', personName(u0), `${was || 'none'} → ${t} (HR sheet, Business Unit)`); }
     }
     if (first) cfg.started = now;
     cfg.last = {time:now, rows:res.rows, assigned:res.assigned.length, waiting:res.waiting.length, already:res.already, recorded:res.recorded, problems:res.problems.slice(0, 100), error:''};
