@@ -80,7 +80,7 @@ function eliteCert(o, c, text) {
   if (o.eliteSign?.name) { mid(o.eliteSign.name, 527, 'F3', 14, navy); if (o.eliteSign.title) mid(o.eliteSign.title, 547, 'F4', 10, ink); }
   else if (o.eliteDisclaimer) { const ws = winAnsi(o.eliteDisclaimer).split(/\s+/), ls = []; let l = '';
     for (const w of ws) { const t = l ? l + ' ' + w : w; if (tw(t, 9, 'F3') > 430 && l) { ls.push(l); l = w; } else l = t; } if (l) ls.push(l);
-    ls.slice(0, 3).forEach((x, i) => mid(x, 528 + i * 12, 'F3', 9, '0.36 0.4 0.45')); }
+    ls.slice(0, 3).forEach((x, i) => mid(x, 541 + i * 12, 'F3', 9, '0.24 0.27 0.31')); }
   mid(`Date of issue ${o.dateText || o.date}  -  Verification code ${o.code}${o.verifyUrl ? '  -  Verify at ' + o.verifyUrl : ''}`, 578, 'F1', 6.5, '0.48 0.51 0.55');
   return c;
 }
